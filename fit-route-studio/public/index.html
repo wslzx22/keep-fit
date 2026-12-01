@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fit Route Studio · 轨迹工坊</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <header>
+      <h1>Fit Route Studio</h1>
+      <p class="sub">轨迹工坊 v0.2 · 本地生成标准 FIT 文件</p>
+      <p class="studio-video">🎬 教学视频：抖音号 <b id="dyId">93391271128</b>
+        <button type="button" id="copyDy" class="linklike">复制抖音号</button>
+      </p>
+      <nav id="tabs" class="tabs">
+        <button type="button" class="tab active" data-tab="draw">绘制</button>
+        <button type="button" class="tab" data-tab="keep">Keep 同步</button>
+      </nav>
+    </header>
+
+    <!-- ── 绘制 ───────────────────────────────────────────── -->
+    <div id="tab-draw" class="tab-pane">
+      <section>
+        <h2>定位</h2>
+        <button type="button" id="locate" class="primary">获取当前定位</button>
+        <p class="hint" id="locStatus">点一下把地图移到你所在的位置；定位不准时多试一次（浏览器会继续校准）。</p>
+      </section>
+
+      <section>
+        <h2>地图源</h2>
+        <label>底图
+          <select id="source">
+            <option value="amap_hybrid" selected>高德卫星 + 路网（原生 18 级）</option>
+            <option value="amap">高德路网（原生 18 级）</option>
+            <option value="amap_sat">高德卫星（原生 18 级）</option>
+            <option value="esri_sat">Esri 卫星（原生 19 级，无路名）</option>
+            <option value="esri">Esri 街道（国内常无标注）</option>
+            <option value="osm">OpenStreetMap（可能连不上）</option>
+          </select>
+        </label>
+        <p class="hint" id="gcjHint">当前图源使用 GCJ-02 坐标，点击地图时会自动纠偏为 WGS-84 再记录。</p>
+        <p class="hint" id="zoomHint" hidden></p>
+        <p class="hint" id="tileHint" hidden></p>
+      </section>
+
+      <section>
+        <h2>路线</h2>
+        <p class="hint">在地图上依次点击添加路线点；导出时首尾会自动闭合为环形。</p>
+        <div class="row">
+          <button type="button" id="undo">撤销一点</button>
+          <button type="button" id="clear">清空</button>
+          <button type="button" id="gpx">导入 GPX</button>
+        </div>
+        <div class="row">
+          <button type="button" id="editToggle" class="primary small">开始编辑</button>
+        </div>
+        <p class="hint" id="editHint">「开始编辑」后地图锁定，点地图即可打点；缩放用左上角 +/-，按住 Shift 拖动可临时平移。</p>
+        <p class="distance" id="distance">0 米（闭合后）· 0 个点</p>
+      </section>
+
+      <section>
+        <h2>运动参数</h2>
+        <label>运动类型
+          <select id="mode">
+            <option value="run" selected>跑步</option>
+            <option value="walk">步行</option>
+            <option value="hike">徒步</option>
+            <option value="ride">骑行</option>
+          </select>
+        </label>
+        <div class="grid2">
+          <label>静息心率<input id="hrRest" type="number" value="60" min="30" max="120"></label>
+          <label>最大心率<input id="hrMax" type="number" value="180" min="100" max="230"></label>
+        </div>
+        <label>体重（kg）<input id="weight" type="number" value="70" min="25" max="250"></label>
+        <label>圈数<input id="loopCount" type="number" value="1" min="1" max="50"></label>
+      </section>
+
+      <section>
+        <h2>圈间轨迹偏移</h2>
+        <div class="grid2">
+          <label>偏移方式
+            <select id="jitterMode">
+              <option value="off">关闭（各圈完全重合）</option>
+              <option value="auto" selected>自动（每圈 0~N 米随机）</option>
+              <option value="manual">手动（每圈固定 N 米）</option>
+            </select>
+          </label>
+          <label>偏移量 N（米）<input id="jitter" type="number" value="0" min="0" max="100" step="1"></label>
+        </div>
+        <div id="lapToggles" class="lap-toggles"></div>
+        <p class="hint">第 1 圈永远贴着画出来的线（起点要对得上）；从第 2 圈开始，每一圈都可以单独开关是否偏移。</p>
+      </section>
+
+      <section>
+        <h2>预设</h2>
+        <div class="row">
+          <select id="presetSelect"><option value="">— 选择预设 —</option></select>
+          <button type="button" id="presetDelete">删除</button>
+        </div>
+        <div class="row">
+          <input id="presetName" type="text" placeholder="预设名称，如 晨跑">
+          <button type="button" id="presetSave" class="primary small">保存当前</button>
+        </div>
+        <p class="hint">保存最大心率、体重、圈数、运动类型与偏移设置；切换预设即可一键套用。</p>
+      </section>
+
+      <section>
+        <h2>导出</h2>
+        <label>开始时间<input id="startTime" type="datetime-local" step="1"></label>
+        <label>文件名<input id="fileName" type="text" maxlength="60" placeholder="留空 = 按开始时间自动命名" autocomplete="off"></label>
+        <label>导出份数<input id="count" type="number" value="1" min="1" max="20"></label>
+        <button type="button" id="generate" class="primary">生成 FIT</button>
+        <p class="status" id="status"></p>
+      </section>
+    </div>
+
+    <!-- ── Keep 同步 ──────────────────────────────────────── -->
+    <div id="tab-keep" class="tab-pane" hidden>
+      <section>
+        <h2>Keep 账号</h2>
+        <label>当前 token（Authorization）<input id="kToken" type="password" placeholder="eyJ…" autocomplete="off"></label>
+        <div class="row">
+          <select id="kAccount"><option value="">— 已存账号 —</option></select>
+          <button type="button" id="kFetch">一键获取</button>
+        </div>
+        <div class="row">
+          <input id="kAccName" type="text" placeholder="备注名，如 本人小号">
+          <button type="button" id="kSaveAcc" class="small">保存为账号</button>
+          <button type="button" id="kDelAcc" class="small">删除选中</button>
+        </div>
+        <div class="row">
+          <button type="button" id="kVerify" class="small">验证 token</button>
+        </div>
+        <p class="hint" id="kTokenMsg"></p>
+      </section>
+
+      <section>
+        <h2>写入 Keep</h2>
+        <p class="hint">三条路都调同一个写入接口（POST /pd/v5/sportlog），来源显示为 Keep App。</p>
+        <div class="row">
+          <button type="button" id="kPull" class="small">拉取我的记录</button>
+        </div>
+        <div id="kRecordList" class="records"></div>
+
+        <div class="grid3">
+          <label>开始时间<input id="kDate" type="date"></label>
+          <label>时刻<input id="kTime" type="time" step="1"></label>
+          <label>时长（秒）<input id="kDur" type="number" min="60"></label>
+        </div>
+        <div class="row">
+          <button type="button" class="small" data-shift="-86400">-1 天</button>
+          <button type="button" class="small" data-shift="-3600">-1 时</button>
+          <button type="button" class="small" data-shift="-60">-1 分</button>
+          <button type="button" class="small" data-shift="60">+1 分</button>
+          <button type="button" class="small" data-shift="3600">+1 时</button>
+          <button type="button" class="small" data-shift="86400">+1 天</button>
+          <button type="button" class="small" data-shift="now" id="kNow">现在</button>
+        </div>
+
+        <div class="grid3">
+          <label>距离（公里）<input id="kKm" type="number" step="0.01" min="0.1"></label>
+          <label>卡路里<input id="kKcal" type="number" min="1"></label>
+          <label>步频（步/分）<input id="kCad" type="number" min="80" max="240"></label>
+        </div>
+        <div class="grid3">
+          <label>平均心率<input id="kHrAvg" type="number" min="60" max="220"></label>
+          <label>最大心率<input id="kHrMax" type="number" min="80" max="230"></label>
+          <label>分段 / 圈数<input id="kLaps" type="number" min="1" max="50" placeholder="自动"></label>
+        </div>
+        <label>感受（1-10）<input id="kFeel" type="number" min="1" max="10"></label>
+
+        <label>FIT 文件（手机端导入用）<input id="kFit" type="file" accept=".fit,.FIT"></label>
+        <div class="row">
+          <button type="button" id="kPreview" class="small">读入草稿</button>
+          <button type="button" id="kWrite" class="primary small">克隆写入</button>
+        </div>
+        <p class="hint">轨迹字段 geoPoints 是 Keep 自己的加密二进制，只能从已有带轨迹的记录复制；所以「克隆写入」必须先选中一条带轨迹的记录。</p>
+        <p class="status" id="kWriteMsg"></p>
+        <label>写入草稿（可编辑）<textarea id="kDraft" rows="10" spellcheck="false"></textarea></label>
+      </section>
+
+      <section>
+        <h2>手机端导入（出地图）</h2>
+        <p class="hint">先在 App 里让 Keep 自己算轨迹：把 FIT 推进模拟器 → 打开「运动数据导入」→ 你点一下文件 → 回这里确认。</p>
+        <div class="row">
+          <button type="button" id="kImportPrep">① 推进手机并打开选择器</button>
+        </div>
+        <div class="row">
+          <button type="button" id="kImportDone">② 我已点好文件，去确认</button>
+        </div>
+        <p class="status" id="kImportMsg"></p>
+      </section>
+    </div>
+
+    <footer class="studio-foot">
+      <p class="studio-video">🎬 教学视频：抖音号 <b>93391271128</b></p>
+      <p class="studio-notice">
+        <b>免责声明：</b>本工具仅用于把自己真实产生的运动文件迁移到本人账号；不得用于刷量、代跑、排名或任何形式的商业变现（含付费代做）；使用者自负账号风险。
+      </p>
+    </footer>
+  </aside>
+
+  <main id="mapWrap">
+    <div id="map"></div>
+  </main>
+</div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

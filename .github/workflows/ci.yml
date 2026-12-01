@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  studio:
+    name: 路线工坊测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: 跑测试（零依赖，不需要 npm install）
+        working-directory: fit-route-studio
+        run: node --test
+
+  toolbox:
+    name: 工具箱语法检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 编译检查
+        working-directory: keep-tool
+        run: python -m py_compile keep_tool.py keep_import.py
+
+  secret-scan:
+    name: 拦截 token / JWT
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 仓库里不该出现 JWT 或个人数据
+        run: |
+          set -e
+          if git ls-files | grep -Ei '(^|/)(token|accounts)\.(txt|json)$|requests\.log|keep_token_local\.txt'; then
+            echo "::error::提交了个人数据文件"; exit 1
+          fi
+          if git grep -nE 'eyJ[A-Za-z0-9_-]{20,}' -- . ':!*.md' ':!docs/*'; then
+            echo "::error::提交了疑似 JWT"; exit 1
+          fi

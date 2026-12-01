@@ -1,0 +1,54 @@
+[
+  {
+    "name": "2公里放松跑",
+    "data": {
+      "km": 2.0,
+      "duration": 780,
+      "calorie": 150,
+      "cadence": 170,
+      "hrAvg": 148,
+      "hrMax": 165,
+      "laps": 2,
+      "feel": 2
+    }
+  },
+  {
+    "name": "5公里轻松跑",
+    "data": {
+      "km": 5.0,
+      "duration": 1650,
+      "calorie": 330,
+      "cadence": 176,
+      "hrAvg": 152,
+      "hrMax": 168,
+      "laps": 5,
+      "feel": 3
+    }
+  },
+  {
+    "name": "10公里耐力",
+    "data": {
+      "km": 10.0,
+      "duration": 3600,
+      "calorie": 700,
+      "cadence": 178,
+      "hrAvg": 158,
+      "hrMax": 175,
+      "laps": 10,
+      "feel": 5
+    }
+  },
+  {
+    "name": "1公里冲刺",
+    "data": {
+      "km": 1.0,
+      "duration": 300,
+      "calorie": 80,
+      "cadence": 190,
+      "hrAvg": 168,
+      "hrMax": 188,
+      "laps": 1,
+      "feel": 8
+    }
+  }
+]

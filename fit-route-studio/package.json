@@ -1,0 +1,23 @@
+{
+  "name": "fit-route-studio",
+  "version": "0.1.0",
+  "description": "Draw a route, simulate an activity, export a valid Garmin FIT file. Zero runtime dependencies.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "sim": "node src/cli.js",
+    "test": "node --test",
+    "verify": "node scripts/verify-fitsdk.mjs"
+  },
+  "files": [
+    "src",
+    "public",
+    "README.md",
+    "LICENSE"
+  ]
+}

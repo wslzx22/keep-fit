@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用说明
+    url: https://github.com/〔待填：用户名〕/〔待填：仓库名〕/blob/main/docs/使用说明.txt
+    about: 先看这里，多数「装不上 / 点不动 / 导入失败」都有说明
+  - name: 安全问题
+    url: https://github.com/〔待填：用户名〕/〔待填：仓库名〕/security/advisories/new
+    about: token 泄露、本地服务被利用之类的问题请走私密渠道，不要开公开 Issue

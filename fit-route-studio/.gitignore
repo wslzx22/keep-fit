@@ -1,0 +1,10 @@
+node_modules/
+out/
+*.fit
+*.zip
+.DS_Store
+Thumbs.db
+npm-debug.log*
+.env
+# 本地凭据（token / 已存账号）绝不能提交
+data/

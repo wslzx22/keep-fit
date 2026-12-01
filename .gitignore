@@ -1,0 +1,44 @@
+# ── 个人数据：绝对不要提交 ─────────────────────────────────
+data/
+accounts.json
+token.txt
+keep_token_local.txt
+requests.log
+requests.log.*
+*.fit
+
+# ── 构建产物（源码里保留脚本，只忽略产物）──────────────────
+keep-tool/_build/payload/
+keep-tool/_build/payload.zip
+keep-tool/_build/*.exe
+keep-tool/_build/runtime/
+keep-tool/release/
+fit-route-studio/out/
+*.zip
+
+# ── 运行时与依赖 ──────────────────────────────────────────
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# ── 本地临时 / 调试残留 ───────────────────────────────────
+keep-tool/_edgeprof/
+keep-tool/_preview.*
+keep-tool/_preview_*
+keep-tool/_t_*.py
+keep-tool/_selftest_out.txt
+keep-tool/_ui.bin
+keep-tool/_keep_ui*.xml
+keep-tool/_shot*.png
+keep-tool/_make_qr*.py
+keep-tool/_donate_src.jpg
+keep-tool/_pay*.jpg
+*.log
+
+# ── 系统 ──────────────────────────────────────────────────
+Thumbs.db
+desktop.ini
+.DS_Store

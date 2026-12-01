@@ -1,0 +1,64 @@
+name: Bug 报告
+description: 装不上、跑不起来、导入失败、数据写错之类的问题
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        贴日志前**务必删掉 token**（`eyJ` 开头的整串）和真实姓名。
+  - type: input
+    id: version
+    attributes:
+      label: 工具箱版本
+      description: 页面底部或「设置 → 应用」里能看到，例如 1.3.0
+      placeholder: 1.3.0
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: 出问题的是哪块
+      options:
+        - 安装 / 启动
+        - 从 FIT 导入
+        - 一键导入到手机（adb）
+        - 克隆成 Keep App
+        - 路线工坊（画线 / 导出 FIT）
+        - token / 多账号
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开工具箱，粘贴 token
+        2. 选 xxx.fit
+        3. 点「① 准备导入」
+        4. 看到 …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果 vs 实际结果
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      description: Windows 版本、Keep 版本、模拟器（型号+分辨率）或真机型号、有没有 root
+      placeholder: Win11 23H2 / Keep 9.1.140 / MuMu 12 720x1280 / 有 root
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志（脱敏）
+      description: `%LOCALAPPDATA%\KeepToolbox\data\requests.log` 里对应的几行，或页面上的红色报错
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图
+      description: 直接拖进来即可，注意别带上个人信息

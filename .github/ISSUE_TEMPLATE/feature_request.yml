@@ -1,0 +1,35 @@
+name: 功能建议
+description: 想要的新功能或改进
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你想解决什么问题
+      description: 先说场景，再说功能。比如「我在跑步机上跑，没有 GPS，希望导出的记录不要带轨迹」
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你希望的实现方式（可选）
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 属于哪部分
+      options:
+        - 工具箱页面
+        - 导入 / adb
+        - 路线工坊
+        - 打包 / 安装包
+        - 文档
+        - 其他
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认
+      options:
+        - label: 这个功能只用于导自己的数据，不涉及刷量、代跑、排名作弊
+          required: true

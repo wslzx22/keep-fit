@@ -1,0 +1,16 @@
+* text=auto eol=lf
+
+# Windows 脚本保持 CRLF，避免 PowerShell 5.1 解析出问题
+*.ps1   text eol=crlf
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.vbs   text eol=crlf
+*.cs    text eol=crlf
+
+# 二进制
+*.fit   binary
+*.zip   binary
+*.exe   binary
+*.png   binary
+*.jpg   binary
+*.ico   binary

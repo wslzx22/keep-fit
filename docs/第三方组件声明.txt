@@ -1,0 +1,52 @@
+第三方组件声明（Third-Party Notices）
+=====================================
+
+Keep 工具箱 安装了以下第三方组件，其许可证原文一并随程序分发：
+
+1) Python 运行时 (CPython)
+   版本：3.12.x
+   许可证：PSF License Agreement
+   许可证原文：py\LICENSE.txt
+
+2) Node.js 运行时（仅「路线工坊」用）
+   版本：22.x（win-x64 node.exe）
+   许可证：MIT
+   许可证原文：https://github.com/nodejs/node/blob/main/LICENSE
+   位置：app\node\node.exe
+
+3) Leaflet 1.9.4（路线工坊的地图库，已内置，不走 CDN）
+   作者：Volodymyr Agafonkin / CloudMade
+   主页：https://leafletjs.com
+   许可证：BSD-2-Clause
+   位置：app\fit-route-studio\public\vendor\leaflet\
+   原始下载地址：https://unpkg.com/leaflet@1.9.4/dist/
+
+   地图瓦片版权归各图源所有（高德地图 / Esri / OpenStreetMap），
+   程序内已在右下角标注来源，请遵守对应服务条款，不要做批量抓取。
+
+4) fitdecode 0.11.0
+   作者：Jean-Charles Lefebvre <polyvertex@gmail.com>
+   主页：https://github.com/polyvertex/fitdecode
+   许可证：MIT
+   用途：解析 .fit 运动数据文件
+
+   MIT License
+   Copyright (c) Jean-Charles Lefebvre
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
