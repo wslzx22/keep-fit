@@ -27,7 +27,7 @@ from datetime import timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP_NAME = "Keep 工具箱"
-APP_VERSION = "1.2.3"
+APP_VERSION = "1.3.0"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("KEEP_TOOL_PORT", "8791"))
 KEEP_BASE = "https://api.gotokeep.com"

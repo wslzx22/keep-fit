@@ -26,7 +26,9 @@
 - 下载 `KeepToolbox-Setup-1.3.0.exe`，双击安装；装到 `%LOCALAPPDATA%\KeepToolbox`，不需要管理员权限。
 - 覆盖安装会先停掉旧版本，`data\` 里的 token 和账号保留。
 - 没有代码签名，首次运行 SmartScreen 会提示「未知发布者」，点「更多信息 → 仍要运行」。
-- 校验：`SHA256SUMS.txt`。
+- 校验：`KeepToolbox-Setup-1.3.0.exe` 的 SHA-256 是
+  `81A67C0C219D7923F29AA030F03B793DC3D7333A3C6D03D48749220C9F8C382D`，
+  与附件里的 `SHA256SUMS.txt` 对照即可；也可用 `certutil -hashfile 文件名 SHA256` 自己算。
 
 ### 已知问题
 
