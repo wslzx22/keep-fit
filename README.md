@@ -87,8 +87,8 @@ docs/               使用说明、第三方组件声明、发布清单
 见 [docs/构建安装包.md](docs/构建安装包.md)。一次性脚本：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File keep-tool\_build\build.ps1 -Version 1.3.0
-# 产物：keep-tool\_build\KeepToolbox-Setup-1.3.0.exe
+powershell -ExecutionPolicy Bypass -File keep-tool\_build\build.ps1 -Version 1.3.4
+# 产物：keep-tool\_build\KeepToolbox-Setup-1.3.4.exe
 ```
 
 构建会检查 payload 里没有 token / 日志 / `.fit` / JWT 残留，任何一项命中直接失败。
