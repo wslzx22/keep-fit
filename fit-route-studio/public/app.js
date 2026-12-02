@@ -2,7 +2,7 @@
 // networks — that used to leave the map completely blank) and the shared geo
 // module for distances / coordinate conversion, so browser and server agree.
 
-import { haversine, wgs84ToGcj02, gcj02ToWgs84 } from '/src/core/geo.js';
+import { haversine, smoothRing, wgs84ToGcj02, gcj02ToWgs84 } from '/src/core/geo.js';
 import { initKeep } from './keep.js';
 
 const $ = (id) => document.getElementById(id);
@@ -81,6 +81,7 @@ const map = L.map('map', { zoomControl: true, preferCanvas: true, maxZoom: MAX_Z
 let tileLayer = null;
 let overlayLayer = null;
 let polyline = null;
+let closeLayer = null;
 let markerLayers = [];
 let tileErrors = 0;
 
@@ -172,6 +173,10 @@ function redraw() {
     map.removeLayer(polyline);
     polyline = null;
   }
+  if (closeLayer) {
+    map.removeLayer(closeLayer);
+    closeLayer = null;
+  }
   markerLayers.forEach((layer) => map.removeLayer(layer));
   markerLayers = [];
 
@@ -179,13 +184,39 @@ function redraw() {
     updateDistance();
     return;
   }
-  const latlngs = state.route.map(toDisplay);
-  polyline = L.polyline(latlngs, { color: '#2f6df6', weight: 4, opacity: 0.9 }).addTo(map);
-  const last = latlngs.length - 1;
-  latlngs.forEach((point, index) => {
+  const autoClose = $('autoClose').checked;
+  const smooth = $('closeMode').value === 'smooth';
+  let latlngs = state.route.map(toDisplay);
+  if (autoClose && state.route.length >= 3 && smooth) {
+    // Show the spline that will actually be written, so what you see is what
+    // ends up in the FIT (no surprise straight chord across the last stretch).
+    try {
+      latlngs = smoothRing(state.route, 8).map(toDisplay);
+    } catch {
+      latlngs = state.route.map(toDisplay);
+    }
+    polyline = L.polyline(latlngs, { color: '#2f6df6', weight: 4, opacity: 0.9 }).addTo(map);
+  } else {
+    polyline = L.polyline(latlngs, { color: '#2f6df6', weight: 4, opacity: 0.9 }).addTo(map);
+    if (autoClose && state.route.length >= 3) {
+      // Straight closure: draw the chord itself, dashed, before it is exported.
+      const a = state.route[state.route.length - 1];
+      const b = state.route[0];
+      closeLayer = L.polyline([toDisplay(a), toDisplay(b)], {
+        color: '#d64545',
+        weight: 3,
+        opacity: 0.75,
+        dashArray: '7 7',
+      }).addTo(map);
+    }
+  }
+  const marked = state.route;
+  const last = marked.length - 1;
+  marked.forEach((point, index) => {
+    const at = toDisplay(point);
     const isStart = index === 0;
     const isEnd = index === last && last > 0;
-    const marker = L.circleMarker(point, {
+    const marker = L.circleMarker(at, {
       radius: isStart || isEnd ? 7 : 4,
       color: isStart ? '#1f8a4c' : isEnd ? '#d64545' : '#2f6df6',
       fillColor: isStart ? '#1f8a4c' : isEnd ? '#d64545' : '#ffffff',
@@ -205,12 +236,13 @@ function redraw() {
 }
 
 function updateDistance() {
+  const autoClose = $('autoClose')?.checked ?? true;
   let openDistance = 0;
   for (let i = 1; i < state.route.length; i += 1) openDistance += haversine(state.route[i - 1], state.route[i]);
   let total = openDistance;
-  if (state.route.length > 1) total += haversine(state.route[state.route.length - 1], state.route[0]);
+  if (autoClose && state.route.length > 1) total += haversine(state.route[state.route.length - 1], state.route[0]);
   const label = total >= 1000 ? `${(total / 1000).toFixed(2)} km` : `${Math.round(total)} 米`;
-  $('distance').textContent = `${label}（闭合后） · ${state.route.length} 个点`;
+  $('distance').textContent = `${label}（${autoClose ? '闭合后' : '未闭合'}） · ${state.route.length} 个点`;
 }
 
 /* -------------------------- editing mode -------------------------- */
@@ -242,6 +274,10 @@ map.on('click', (event) => {
 });
 
 $('editToggle').addEventListener('click', () => setEditing(!state.editing));
+
+// 收尾方式改了立刻重画，免得「看到的圈」和「导出的圈」不是同一条线。
+$('autoClose').addEventListener('change', redraw);
+$('closeMode').addEventListener('change', redraw);
 
 // Shift = temporary pan, even while locked.
 window.addEventListener('keydown', (event) => {
@@ -612,6 +648,7 @@ $('generate').addEventListener('click', async () => {
       loopCount: Number($('loopCount').value),
       jitterMeters: Number($('jitter').value),
       jitterMode: $('jitterMode').value,
+      closeMode: $('autoClose').checked ? $('closeMode').value : 'none',
       lapOffsets: lapOffsets(),
       count: Number($('count').value),
       startTime: new Date($('startTime').value || Date.now()).toISOString(),

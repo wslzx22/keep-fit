@@ -59,6 +59,50 @@ export function densify(points, step = 4) {
   return out;
 }
 
+function catmullRom(p0, p1, p2, p3, t) {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const f = (a, b, c, d) =>
+    0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+  return {
+    lat: f(p0.lat, p1.lat, p2.lat, p3.lat),
+    lng: f(p0.lng, p1.lng, p2.lng, p3.lng),
+  };
+}
+
+/**
+ * Turn the clicked points into a smooth closed ring: a Catmull-Rom spline that
+ * passes through every point and wraps last -> first, then resampled to `step`
+ * metres. The returned array starts and ends on the same coordinate, so the FIT
+ * polyline really is head-to-tail closed (no straight chord cutting the corner).
+ */
+export function smoothRing(points, step = 4) {
+  if (!Array.isArray(points) || points.length < 3) {
+    return densify(closeLoop(points), step);
+  }
+  points.forEach((p, i) => assertPoint(p, `route[${i}]`));
+  const first = points[0];
+  const last = points[points.length - 1];
+  // Drop an explicit duplicate of the start so the spline wraps once, not twice.
+  const ring = haversine(first, last) < 1 && points.length > 3 ? points.slice(0, -1) : points.slice();
+  const n = ring.length;
+  const at = (i) => ring[((i % n) + n) % n];
+  const SUB = 10;
+  const dense = [];
+  for (let i = 0; i < n; i += 1) {
+    const p0 = at(i - 1);
+    const p1 = at(i);
+    const p2 = at(i + 1);
+    const p3 = at(i + 2);
+    for (let k = 0; k < SUB; k += 1) dense.push(catmullRom(p0, p1, p2, p3, k / SUB));
+  }
+  dense.push({ lat: dense[0].lat, lng: dense[0].lng });
+  const out = densify(dense, step);
+  const tail = out[out.length - 1];
+  out[out.length - 1] = { lat: out[0].lat, lng: out[0].lng };
+  return haversine(tail, out[0]) < step * 2 ? out : [...out, { lat: out[0].lat, lng: out[0].lng }];
+}
+
 /** Move a point by `metres` along a compass bearing (radians). */
 export function offsetPoint(point, metres, bearingRad) {
   const dLat = ((metres * Math.cos(bearingRad)) / EARTH_RADIUS) / DEG;

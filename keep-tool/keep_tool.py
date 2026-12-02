@@ -401,6 +401,7 @@ INDEX_HTML = r"""<!doctype html>
   .studio .studio-title span.badge{font-size:11px;font-weight:600;color:#06231a;background:#34d399;border-radius:999px;padding:2px 8px}
   .studio .studio-wrap{margin-top:12px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0b0f14}
   .studio iframe{display:block;width:100%;height:min(72vh,760px);border:0;background:#0b0f14}
+
 </style>
 </head>
 <body>
@@ -1291,11 +1292,23 @@ function studioProblem(s){
 }
 
 async function openStudio(){
-  const s = await ensureStudio();
+  // 新标签先占位，避免「await 完再 window.open」被浏览器当成弹窗拦掉；
+  // 服务已经预热时这里几乎是瞬开。
+  const tab = window.open('about:blank', '_blank');
+  let s = await studioCall(false);
+  if (!s.ok) {
+    $('studioState').textContent = '正在启动路线工坊…';
+    s = await studioCall(true);
+  }
   if (s.ok) {
-    window.open(s.url, '_blank', 'noopener');
+    if (tab) {
+      try { tab.location.replace(s.url); } catch (e) { window.open(s.url, '_blank', 'noopener'); }
+    } else {
+      window.open(s.url, '_blank', 'noopener');
+    }
     $('studioState').innerHTML = '<span class="ok">✓ 已在新标签打开：' + s.url + '</span>';
   } else {
+    if (tab) { try { tab.close(); } catch (e) {} }
     $('studioState').innerHTML = '<span class="bad">' + studioProblem(s) + '</span>';
   }
 }
@@ -1334,11 +1347,18 @@ async function studioStart(){
   } else if (s.exists === false) {
     $('studioState').innerHTML = '<span class="bad">✗ 没找到路线工坊目录：' + (s.dir || '') + '</span>';
   } else {
-    $('studioState').textContent = '路线工坊还没启动，点上面任一按钮会自动拉起。';
+    // 没人点也先把它拉起来：等用户真要打开时就是秒开。
+    $('studioState').textContent = '正在后台预热路线工坊…';
+    const r = await studioCall(true);
+    $('studioState').innerHTML = r.ok
+      ? '<span class="ok">✓ 路线工坊已就绪，点「打开路线工坊」秒开：' + r.url + '</span>'
+      : '<span class="bad">' + studioProblem(r) + '</span>';
   }
   if (new URLSearchParams(location.search).get('studio') === 'inline') inlineStudio();
 })();
+
 </script>
+
 </body>
 </html>
 """
@@ -1479,6 +1499,7 @@ def _find_studio_dir():
 STUDIO_DIR = _find_studio_dir()
 STUDIO_PORTS = tuple(range(3000, 3011))
 _STUDIO_PROC = None
+_STUDIO_LOCK = threading.Lock()
 
 
 def _node_exe():
@@ -1526,30 +1547,44 @@ def start_studio():
     st = studio_status()
     if st["ok"]:
         return st
-    if not os.path.isdir(STUDIO_DIR):
-        return {"ok": False, "error": "没找到路线工坊目录：%s（把 fit-route-studio 放在工具箱同一层，或设置 KEEP_STUDIO_DIR）" % STUDIO_DIR}
-    node = _node_exe()
-    if not node:
-        return {"ok": False, "error": "找不到 node.exe，先装 Node.js 20 以上版本"}
-    if not os.path.isfile(os.path.join(STUDIO_DIR, "src", "server.js")):
-        return {"ok": False, "error": "路线工坊不完整：缺 src/server.js"}
+    if not _STUDIO_LOCK.acquire(blocking=False):
+        # 另一个请求（比如启动预热）正在拉，等它起来就行，别再开第二个 node
+        for _ in range(60):
+            time.sleep(0.25)
+            st = studio_status()
+            if st["ok"]:
+                return st
+        return {"ok": False, "error": "路线工坊正在启动，稍等一下再点一次"}
     try:
-        env = dict(os.environ)
-        env["FIT_NO_BROWSER"] = "1"  # 页面由工具箱自己开
-        _STUDIO_PROC = subprocess.Popen(
-            [node, os.path.join("src", "server.js")],
-            cwd=STUDIO_DIR, env=env,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-            creationflags=_NO_WINDOW, startupinfo=_STARTUPINFO,
-        )
-    except Exception as e:
-        return {"ok": False, "error": "启动失败：%s" % e}
-    for _ in range(48):
-        time.sleep(0.25)
         st = studio_status()
         if st["ok"]:
             return st
-    return {"ok": False, "error": "启动超时：%s 下用 node src/server.js 手动跑一下看报错" % STUDIO_DIR}
+        if not os.path.isdir(STUDIO_DIR):
+            return {"ok": False, "error": "没找到路线工坊目录：%s（把 fit-route-studio 放在工具箱同一层，或设置 KEEP_STUDIO_DIR）" % STUDIO_DIR}
+        node = _node_exe()
+        if not node:
+            return {"ok": False, "error": "找不到 node.exe，先装 Node.js 20 以上版本"}
+        if not os.path.isfile(os.path.join(STUDIO_DIR, "src", "server.js")):
+            return {"ok": False, "error": "路线工坊不完整：缺 src/server.js"}
+        try:
+            env = dict(os.environ)
+            env["FIT_NO_BROWSER"] = "1"  # 页面由工具箱自己开
+            _STUDIO_PROC = subprocess.Popen(
+                [node, os.path.join("src", "server.js")],
+                cwd=STUDIO_DIR, env=env,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                creationflags=_NO_WINDOW, startupinfo=_STARTUPINFO,
+            )
+        except Exception as e:
+            return {"ok": False, "error": "启动失败：%s" % e}
+        for _ in range(48):
+            time.sleep(0.25)
+            st = studio_status()
+            if st["ok"]:
+                return st
+        return {"ok": False, "error": "启动超时：%s 下用 node src/server.js 手动跑一下看报错" % STUDIO_DIR}
+    finally:
+        _STUDIO_LOCK.release()
 
 
 
@@ -1981,12 +2016,71 @@ def _port_in_use():
         s.close()
 
 
+def _studio_prewarm():
+    """后台预热：开机/启动时就把路线工坊拉起来，点按钮时是秒开。"""
+    try:
+        st = studio_status()
+        if st.get("ok"):
+            return
+        if not os.path.isdir(STUDIO_DIR) or not _node_exe():
+            return
+        start_studio()
+    except Exception:
+        pass
+
+
+def _browser_exe():
+    """找一个 Chromium 内核浏览器（Edge 是 Win10/11 自带的），用 --app 打开。"""
+    cand = os.environ.get("KEEP_TOOLBOX_BROWSER_EXE")
+    if cand and os.path.isfile(cand):
+        return cand
+    pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+    pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+    lad = os.environ.get("LOCALAPPDATA", "")
+    cands = []
+    for base in (pf86, pf, lad):
+        cands.append(os.path.join(base, r"Microsoft\Edge\Application\msedge.exe"))
+        cands.append(os.path.join(base, r"Google\Chrome\Application\chrome.exe"))
+    for c in cands:
+        if os.path.isfile(c):
+            return c
+    return None
+
+
+def open_ui(url):
+    """默认用 --app 模式打开：没有地址栏和标签页，看起来就是一个独立软件窗口。
+    找不到 Chromium 浏览器、或设了 KEEP_TOOLBOX_UI=tab 时，退回普通浏览器标签页。"""
+    if os.environ.get("KEEP_TOOLBOX_UI", "app").lower() != "tab":
+        exe = _browser_exe()
+        if exe:
+            try:
+                # 不要传 _STARTUPINFO：里面的 SW_HIDE 会把浏览器窗口藏起来
+                proc = subprocess.Popen(
+                    [exe, "--app=" + url, "--window-size=1180,900",
+                     "--user-data-dir=" + os.path.join(DATA_DIR, "ui-profile"),
+                     "--no-first-run", "--no-default-browser-check"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                )
+                for _ in range(12):
+                    time.sleep(0.25)
+                    if proc.poll() is not None:
+                        break  # 浏览器自己退出了，退回标签页
+                else:
+                    return
+            except Exception:
+                pass
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+
 def main():
     global SRV
     url = f"http://{HOST}:{PORT}/"
     if _port_in_use():
-        # 已经有一个在跑了，直接把页面打开即可，不再起第二个
-        webbrowser.open(url)
+        # 已经有一个在跑了，直接把界面打开即可，不再起第二个
+        open_ui(url)
         return
     if fitdecode is None:
         _say("[!] 未找到 fitdecode：pip install fitdecode（安装包版自带，正常不会出现）")
@@ -1995,7 +2089,10 @@ def main():
     _say(f"Keep 工具箱已启动：{url}")
     _say("关闭这个窗口即可停止。")
     if os.environ.get("KEEP_TOOL_NO_BROWSER") != "1":
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.8, lambda: open_ui(url)).start()
+    # 一启动就把路线工坊预热起来，用户点「打开路线工坊」时不用再等 Node 起来。
+    if os.environ.get("KEEP_STUDIO_PREWARM") != "0":
+        threading.Thread(target=_studio_prewarm, name="studio-prewarm", daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

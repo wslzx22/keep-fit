@@ -2,7 +2,7 @@
 // time series of records that look like a real ride/run (timestamps, speed,
 // heart rate, cadence, altitude).
 
-import { closeLoop, densify, distance, offsetPoint } from './geo.js';
+import { closeLoop, densify, distance, offsetPoint, smoothRing } from './geo.js';
 
 export const MODES = {
   run: { label: '跑步', sport: 1, speed: 2.78, cadence: 172, hrFactor: 0.62, kcalPerKgKm: 1.0 },
@@ -136,7 +136,16 @@ export function simulate(options = {}) {
     lapPlan.push({ lap, metres, bearing });
   }
 
-  const baseLoop = densify(closeLoop(route), 4);
+  // How head and tail are joined:
+  //   'smooth' -> a spline that follows the ring (no straight chord across the
+  //               last stretch the user did not click),
+  //   'line'   -> the historical straight closure,
+  //   'none'   -> keep the route open (out-and-back).
+  const closeMode = ['smooth', 'line', 'none'].includes(options.closeMode) ? options.closeMode : 'line';
+  let baseLoop;
+  if (closeMode === 'none') baseLoop = densify(route, 4);
+  else if (closeMode === 'smooth') baseLoop = smoothRing(route, 4);
+  else baseLoop = densify(closeLoop(route), 4);
   const loopDistance = baseLoop.reduce((sum, p, i) => (i === 0 ? 0 : sum + distance(baseLoop[i - 1], p)), 0);
   if (loopDistance < 20) throw new Error('route is too short: draw at least ~100 m');
 
@@ -218,6 +227,7 @@ export function simulate(options = {}) {
       startTime: session.startTime,
       endTime: session.endTime,
       jitterMode,
+      closeMode,
       lapPlan: lapPlan.map((p) => ({
         lap: p.lap,
         metres: Number(p.metres.toFixed(1)),

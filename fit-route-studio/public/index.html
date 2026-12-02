@@ -49,7 +49,7 @@
 
       <section>
         <h2>路线</h2>
-        <p class="hint">在地图上依次点击添加路线点；导出时首尾会自动闭合为环形。</p>
+        <p class="hint">在地图上依次点击添加路线点；勾着「自动成环」时首尾会连成一个闭合的圈，整圈长度按闭合后算。</p>
         <div class="row">
           <button type="button" id="undo">撤销一点</button>
           <button type="button" id="clear">清空</button>
@@ -59,6 +59,15 @@
           <button type="button" id="editToggle" class="primary small">开始编辑</button>
         </div>
         <p class="hint" id="editHint">「开始编辑」后地图锁定，点地图即可打点；缩放用左上角 +/-，按住 Shift 拖动可临时平移。</p>
+        <div class="row">
+          <label class="check-inline"><input id="autoClose" type="checkbox" checked> 自动成环</label>
+          <label class="check-inline">闭合方式
+            <select id="closeMode">
+              <option value="smooth" selected>平滑环形</option>
+              <option value="line">直线连回起点</option>
+            </select>
+          </label>
+        </div>
         <p class="distance" id="distance">0 米（闭合后）· 0 个点</p>
       </section>
 

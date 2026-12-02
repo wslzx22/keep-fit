@@ -115,6 +115,7 @@ async function handleGenerate(req, res) {
     : jitterMeters > 0
       ? 'auto'
       : 'off';
+  const closeMode = ['smooth', 'line', 'none'].includes(body.closeMode) ? body.closeMode : 'smooth';
   // Per-lap override: true/false, or an exact distance in metres.
   const lapOffsets = Array.isArray(body.lapOffsets)
     ? body.lapOffsets.slice(0, loopCount).map((value) => {
@@ -149,6 +150,7 @@ async function handleGenerate(req, res) {
       loopCount,
       jitterMeters,
       jitterMode,
+      closeMode,
       lapOffsets,
       startTime: new Date(base.getTime() + i * 60_000),
       seed: (seed + i * 7919) >>> 0,
