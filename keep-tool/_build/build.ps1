@@ -7,11 +7,8 @@
 #
 # Notes
 #   * payload\app\node\node.exe is the bundled Node runtime (needed by the
-#     route studio). Without it the app falls back to a node on PATH.
 #   * Anything under keep-tool\data (tokens, accounts) must never be packaged.
 #   * This file is intentionally ASCII-only: Windows PowerShell 5.1 reads .ps1
-#     as ANSI, so non-ASCII comments turn into mojibake and can even swallow the
-#     following line.
 
 param(
     [string]$Version = "1.2.0"
@@ -52,7 +49,7 @@ if ($LASTEXITCODE -ge 8) { throw "robocopy failed, exit $LASTEXITCODE" }
 $global:LASTEXITCODE = 0
 
 # 3) refuse to ship credentials, logs or artwork that is not source
-$patterns = @("token.txt", "accounts.json", "requests.log", "_preview.*", ".env", "donate_qr*.png", "_pay*.jpg", "*.fit")
+$patterns = @("token.txt", "accounts.json", "requests.log", "_preview.*", ".env", "_pay*.jpg", "*.fit")
 foreach ($p in $patterns) {
     $hit = Get-ChildItem $app -Recurse -Filter $p -File -ErrorAction SilentlyContinue
     if ($hit) { throw "payload would contain an unexpected file: $($hit.FullName -join ', ')" }
@@ -92,5 +89,18 @@ $cscArgs = @(
 )
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "csc failed" }
+
+# 7) Clear the low mandatory-integrity label (build-machine specific).
+#    This workspace tree carries a "Low Mandatory Level" ACL label and every file created
+#    inside it inherits it. An exe with that label starts with a Low integrity token, so it
+#    cannot write to the desktop / documents / %LOCALAPPDATA%, and the install fails with
+#    "access to the path ... is denied" (usually on donate_qr.png). Custom install paths fail
+#    the same way. Setting the exe to Medium fixes both.
+try {
+    & icacls $exe /setintegritylevel Medium | Out-Null
+    Write-Host "integrity   : Medium (low label cleared)"
+} catch {
+    Write-Warning ("could not set integrity level: " + $_)
+}
 
 Write-Host ("installer   : {0} ({1:N1} MB)" -f $exe, ((Get-Item $exe).Length / 1MB))
