@@ -1,4 +1,4 @@
-﻿# Keep 工具箱
+# Keep 工具箱
 
 把你自己的 `.fit` 运动数据写进 Keep，让记录来源显示为 **Keep App**，而不是「运动数据文件导入」。
 
@@ -78,7 +78,7 @@ Compress-Archive -Path _build\payload\* -DestinationPath _build\payload.zip -Com
 csc /nologo /target:winexe /platform:anycpu /codepage:65001 `
     /win32icon:_build\payload\app\keep.ico `
     /resource:_build\payload.zip,payload.zip `
-    /out:_build\KeepToolbox-Setup-1.3.0.exe `
+    /out:_build\KeepToolbox-Setup-1.3.5.exe `
     /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.dll `
     _build\installer.cs

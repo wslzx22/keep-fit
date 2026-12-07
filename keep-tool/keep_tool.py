@@ -8,6 +8,7 @@
 """
 
 import base64
+import glob
 import gzip
 import io
 import json
@@ -15,6 +16,7 @@ import math
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -27,7 +29,7 @@ from datetime import timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP_NAME = "Keep 工具箱"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.5"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("KEEP_TOOL_PORT", "8791"))
 KEEP_BASE = "https://api.gotokeep.com"
@@ -359,29 +361,10 @@ INDEX_HTML = r"""<!doctype html>
   .tab.on{background:#1e2430;color:var(--txt);border-color:#3a4354}
   .hidden{display:none}
   .switch{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);margin-top:10px}
-  /* 右上角：加群 + 教学视频 */
-  .topright{position:fixed;top:14px;right:18px;z-index:40;display:flex;gap:8px;align-items:center;
-    font-size:12px;line-height:1;color:var(--dim);background:rgba(23,26,33,.86);border:1px solid var(--line);
-    border-radius:999px;padding:7px 12px;backdrop-filter:blur(6px)}
-  .topright .sep{color:#39404f}
-  .topright a{color:var(--dim);text-decoration:none;cursor:pointer;white-space:nowrap}
-  .topright a:hover{color:var(--acc)}
-  .topright .qq{color:#9ad7ff}
-  .topright .qq:hover{color:#c9ebff}
-  .topright .dy{color:#ffb3c7}
-  .topright .dy:hover{color:#ffd6e2}
-  @media (max-width:820px){.topright{position:static;width:max-content;margin:0 0 14px auto;flex-wrap:wrap}}
   .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(10px);z-index:90;
     background:#1e2430;border:1px solid #3a4354;color:var(--txt);font-size:13px;padding:9px 16px;border-radius:999px;
     opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:90vw}
   .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
-  /* 教学视频条（顶部提示 + 底部重复一次） */
-  .video{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:linear-gradient(180deg,rgba(255,107,153,.10),rgba(255,107,153,.02));
-    border:1px solid rgba(255,107,153,.35);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-size:13px}
-  .video .tag{font-size:11px;font-weight:700;color:#2a0a13;background:#ff8fb1;border-radius:999px;padding:2px 8px}
-  .video a{color:#ffc7d8;font-weight:600;text-decoration:none;border-bottom:1px dashed rgba(255,199,216,.5)}
-  .video a:hover{color:#fff}
-  .video .dim{color:var(--dim);font-size:12px}
   /* 免责声明：底部整段 + 两侧竖排 */
   .notice{margin:18px 0 30px;padding:14px 16px;border:1px solid #3a4354;border-radius:12px;
     background:rgba(255,255,255,.02);font-size:12.5px;line-height:1.85;color:#c3c9d6}
@@ -410,20 +393,8 @@ INDEX_HTML = r"""<!doctype html>
 <div class="rail r" aria-hidden="true">仅用于把自己真实产生的运动文件迁移到本人账号</div>
 <div class="rail r2" aria-hidden="true">不得用于刷量、代跑、排名或任何形式的商业变现；使用者自负账号风险</div>
 <div class="wrap">
-  <div class="topright">
-    <a class="qq" onclick="copyGroup()" title="点击复制群号，打开 QQ 搜索加入">💬 加入聊天群 1109199361</a>
-    <span class="sep">·</span>
-    <a class="dy" onclick="openVideo()" title="抖音教学视频，点击复制抖音号">🎬 教学视频 抖音号 93391271128</a>
-  </div>
   <h1>Keep 工具箱</h1>
   <div class="sub">本地运行 · token 只在你自己的电脑上使用 · 不经过任何服务器 · v__APP_VERSION__</div>
-
-  <div class="video">
-    <span class="tag">教学视频</span>
-    <span>不会用？看这里：抖音搜 <a onclick="openVideo()">93391271128</a></span>
-    <span class="dim">或直接点右边按钮复制抖音号 → 打开抖音搜索关注，里面有「做 FIT → 导入 Keep → 变 Keep App 记录」的完整演示。</span>
-    <button class="ghost" style="margin-left:auto;padding:6px 12px" onclick="openVideo()">复制抖音号</button>
-  </div>
 
   <div class="card studio">
     <div class="studio-title">🎯 制作 FIT 数据<span class="badge">路线工坊</span></div>
@@ -500,7 +471,7 @@ INDEX_HTML = r"""<!doctype html>
         <div><div class="lbl">平均心率</div><input type="text" id="e_hravg" placeholder="165"></div>
         <div><div class="lbl">最大心率</div><input type="text" id="e_hrmax" placeholder="184"></div>
         <div><div class="lbl">分段 / 圈数</div><input type="text" id="e_laps" placeholder="自动"></div>
-        <div><div class="lbl">感受（1-10）</div><input type="text" id="e_feel" placeholder="-1"></div>
+        <div><div class="lbl">感受（1-30）</div><input type="text" id="e_feel" placeholder="-1" title="Keep 的「感受」（主观用力程度）：1 最轻松，30 最累；-1 = 不填"></div>
       </div>
       <div class="row">
         <button onclick="applyToDraft()">套用到草稿</button>
@@ -544,6 +515,26 @@ INDEX_HTML = r"""<!doctype html>
     </div>
 
     <div class="card">
+      <div class="lbl">样本库：2.02 ~ 2.09 公里的 10 条数据（时长 / 卡路里 / 步频 / 心率 / 感受 按强度成套配好）</div>
+      <div class="row" style="margin-top:8px;align-items:flex-end;gap:8px">
+        <div style="flex:1;min-width:280px">
+          <div class="lbl">选一条样本</div>
+          <select id="s_pick" style="width:100%"></select>
+        </div>
+        <button class="ghost" onclick="sampleApply(false)">只套用（不写入）</button>
+        <button class="primary" onclick="sampleApply(true)">套用并写入</button>
+      </div>
+      <div id="s_info" class="hint" style="margin-top:8px"></div>
+      <div style="margin-top:6px">
+        <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:0;cursor:pointer">
+          <input type="checkbox" id="s_advance" checked style="width:auto;margin:0">
+          写入成功后把「开始时间」自动挪到下一条（上一条结束 + 10 分钟）
+        </label>
+      </div>
+      <div class="hint">「只套用」只改下面那组数据，日期时间不动；「套用并写入」直接用下面的开始时间写一条，写完时间自动往前挪，连着点就能一条条写下去。要接着写下一个就再选一条。</div>
+    </div>
+
+    <div class="card">
       <div class="lbl">可以自己改的数据（留空 = 沿用源记录）</div>
       <div class="grid" style="margin-top:8px">
         <div style="grid-column:span 2">
@@ -570,10 +561,10 @@ INDEX_HTML = r"""<!doctype html>
         <div><div class="lbl">平均心率</div><input type="text" id="f_hravg" placeholder="160"></div>
         <div><div class="lbl">最大心率</div><input type="text" id="f_hrmax" placeholder="175"></div>
         <div><div class="lbl">分段 / 圈数</div><input type="text" id="f_laps" placeholder="自动"></div>
-        <div><div class="lbl">感受（1-10）</div><input type="text" id="f_feel" placeholder="-1"></div>
+        <div><div class="lbl">感受（1-30）</div><input type="text" id="f_feel" placeholder="-1" title="Keep 的「感受」（主观用力程度）：1 最轻松，30 最累；-1 = 不填"></div>
       </div>
       <div class="hint">
-        配速、平均速度按「时长 ÷ 距离」自动算；总步数 = 步频 × 时长；心率曲线与分公里配速会按你填的值重新生成；
+        配速、平均速度按「时长 ÷ 距离」自动算；总步数 = 步频 × 时长；心率曲线会按你填的值重新生成；分段留空 = 按每整公里自动切（最后一段是剩下的一截，和 Keep 原生一样），填数字 = 均分成那么多段；
         轨迹（geoPoints）保持源记录不变，所以地图还是那条路线——这一项改不了，Keep 的轨迹是它自己的二进制编码。
       </div>
       <div class="row">
@@ -627,12 +618,6 @@ INDEX_HTML = r"""<!doctype html>
     <pre id="log">等待操作…</pre>
   </div>
 
-  <div class="video">
-    <span class="tag">教学视频</span>
-    <span>看完还是不会？抖音搜 <a onclick="openVideo()">93391271128</a> 看完整演示（做 FIT → 手机端导入 → 克隆成 Keep App）。</span>
-    <button class="ghost" style="margin-left:auto;padding:6px 12px" onclick="openVideo()">复制抖音号</button>
-  </div>
-
   <div class="notice">
     <b>使用范围与免责声明</b><br>
     本工具<b>仅用于把自己真实产生的运动文件迁移到本人账号</b>（例如把跑表/手机导出的 FIT 记录同步到自己的 Keep 里）；
@@ -647,7 +632,7 @@ INDEX_HTML = r"""<!doctype html>
 const $ = id => document.getElementById(id);
 let parsed = null;
 
-// ------------------------------------------------ 右上角：加群 / 教学视频
+// ------------------------------------------------
 function toast(msg){
   const el = $('toast');
   el.textContent = msg;
@@ -655,37 +640,6 @@ function toast(msg){
   clearTimeout(toast._t);
   toast._t = setTimeout(() => el.classList.remove('on'), 2800);
 }
-function fallbackCopy(text, done){
-  const ta = document.createElement('textarea');
-  ta.value = text;
-  ta.style.position = 'fixed'; ta.style.top = '-999px'; ta.style.opacity = '0';
-  document.body.appendChild(ta);
-  ta.select();
-  try { document.execCommand('copy'); done && done(); }
-  catch(e){ toast('群号：' + text); }
-  document.body.removeChild(ta);
-}
-function copyGroup(){
-  const n = '1109199361';
-  const done = () => toast('群号已复制：' + n + '，打开 QQ 搜索群号加入');
-  if (navigator.clipboard && window.isSecureContext) {
-    navigator.clipboard.writeText(n).then(done).catch(() => fallbackCopy(n, done));
-  } else {
-    fallbackCopy(n, done);
-  }
-}
-// 教学视频：抖音号 93391271128，点一下复制（抖音没有稳定的「按抖音号直达」网页链接，
-// 复制号再在 App 里搜索最可靠，避免放一个会失效的深链）。
-const DY_ID = '93391271128';
-function openVideo(){
-  const done = () => toast('抖音号已复制：' + DY_ID + '，打开抖音搜索即可看到教学视频');
-  if (navigator.clipboard && window.isSecureContext) {
-    navigator.clipboard.writeText(DY_ID).then(done).catch(() => fallbackCopy(DY_ID, done));
-  } else {
-    fallbackCopy(DY_ID, done);
-  }
-}
-
 function tab(name){
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === name));
   document.querySelectorAll('.pane').forEach(p => p.classList.add('hidden'));
@@ -1237,6 +1191,7 @@ async function cloneRun(write){
   const logId = ($('c_logId').value || '').trim();
   if (!logId) { log('先填源记录的 logId（点「拉取我的记录」拿）。', 'bad'); return; }
   const shift = parseInt(($('c_shift').value || '0'), 10) || 0;
+  const startedAt = formDate();
   log(write ? '克隆写入中…' : '读取源记录…');
   const res = await api('/api/clone', {token: t, logId, shiftSec: shift, write: !!write, fields: cloneFields()});
   if (res.error) { log('出错：' + res.error, 'bad'); return; }
@@ -1255,7 +1210,104 @@ async function cloneRun(write){
   const shown = res.explain || res.body;
   const ok = res.status === 200 && !/EXISTED/.test(res.body || '');
   log('HTTP ' + res.status + '\n' + shown, ok ? 'ok' : 'warn');
+  if (ok) advanceForm(res, startedAt);
 }
+
+/* ---------------- 样本库：2.02~2.09 公里的现成数据 ---------------- */
+const CLONE_SAMPLES = [
+  {name:'01 轻松恢复跑', km:2.03, dur:853, kcal:170, cad:166, hravg:142, hrmax:158, feel:8,
+   note:'最慢、心率最低的一档：连续训练日里挑它当恢复跑。'},
+  {name:'02 轻松有氧', km:2.06, dur:803, kcal:165, cad:170, hravg:150, hrmax:166, feel:10,
+   note:'能正常说话的有氧配速，心率 150 上下，适合日常打底。'},
+  {name:'03 标准慢跑', km:2.08, dur:780, kcal:163, cad:172, hravg:155, hrmax:170, feel:12,
+   note:'最像普通人日常跑的一档：6 分出头配速，步频 172。'},
+  {name:'04 匀速跑', km:2.05, dur:738, kcal:158, cad:174, hravg:158, hrmax:174, feel:14,
+   note:'6:00 整配速，心率 158，进入「有点喘但还能撑」的区间。'},
+  {name:'05 节奏跑', km:2.04, dur:673, kcal:150, cad:176, hravg:168, hrmax:182, feel:18,
+   note:'5:30 配速的节奏跑，心率 168 上下，练的是乳酸阈值。'},
+  {name:'06 快节奏', km:2.07, dur:658, kcal:148, cad:180, hravg:172, hrmax:186, feel:20,
+   note:'最快的一档：5:18 配速、步频 180、心率 172，接近全力。'},
+  {name:'07 爬坡小跑', km:2.02, dur:697, kcal:145, cad:175, hravg:165, hrmax:180, feel:17,
+   note:'距离最短但心率不低：上坡多，配速 5:45 却比平路更费劲。'},
+  {name:'08 天热心率偏高', km:2.09, dur:847, kcal:175, cad:168, hravg:152, hrmax:168, feel:11,
+   note:'配速慢（6:45）但心率比同配速高 8~10 下——天气热、没睡好时就是这样。'},
+  {name:'09 疲劳跑', km:2.05, dur:841, kcal:165, cad:164, hravg:146, hrmax:162, feel:9,
+   note:'腿沉：步频掉到 164、感受只有 9，心率也上不去，典型的疲劳日。'},
+  {name:'10 状态好', km:2.06, dur:721, kcal:152, cad:176, hravg:162, hrmax:177, feel:16,
+   note:'5:50 配速还有余力，心率 162，步幅接近 1 米。'}
+];
+
+function samplePace(s){ return Math.round(s.dur / s.km); }
+
+function sampleLabel(s){
+  const p = samplePace(s);
+  return s.name + ' ｜ ' + s.km.toFixed(2) + ' km ｜ ' + Math.floor(s.dur / 60) + ':' + pad2(s.dur % 60)
+       + ' ｜ 配速 ' + Math.floor(p / 60) + ':' + pad2(p % 60) + ' ｜ ' + s.kcal + ' 千卡';
+}
+
+function initSamples(){
+  const sel = $('s_pick');
+  if (!sel) return;
+  sel.innerHTML = CLONE_SAMPLES.map(function(s, i){
+    return '<option value="' + i + '">' + sampleLabel(s) + '</option>';
+  }).join('');
+  sel.onchange = sampleInfo;
+  sampleInfo();
+}
+
+function sampleInfo(){
+  const sel = $('s_pick'); if (!sel) return;
+  const s = CLONE_SAMPLES[parseInt(sel.value, 10) || 0]; if (!s) return;
+  const p = samplePace(s);
+  const st = Math.round(s.cad * s.dur / 60);
+  const stride = s.km * 1000 / st;
+  const bits = [
+    '配速 ' + Math.floor(p / 60) + ':' + pad2(p % 60),
+    '总步数 ' + st + ' 步',
+    '步幅 ' + stride.toFixed(2) + ' 米',
+    '步频 ' + s.cad + ' 步/分',
+    '心率 ' + s.hravg + '（最大 ' + s.hrmax + '）',
+    '卡路里 ' + s.kcal,
+    '感受 ' + s.feel + '/30'
+  ];
+  $('s_info').textContent = '这一条：' + bits.join(' · ') + '。' + s.note
+    + ' 分段按每整公里自动切（1 公里 + 1 公里 + 最后一截），和 Keep 原生记录一样。';
+}
+
+function sampleApply(write){
+  const sel = $('s_pick'); if (!sel) return;
+  const s = CLONE_SAMPLES[parseInt(sel.value, 10) || 0]; if (!s) return;
+  $('f_dur').value = s.dur;
+  $('f_km').value = s.km.toFixed(2);
+  $('f_kcal').value = s.kcal;
+  $('f_cad').value = s.cad;
+  $('f_hravg').value = s.hravg;
+  $('f_hrmax').value = s.hrmax;
+  $('f_laps').value = '';
+  $('f_feel').value = s.feel;
+  sampleInfo();
+  if (!write) {
+    log('已套用样本「' + s.name + '」：数据填好了，开始时间没动。确认时间后点「克隆写入」或「套用并写入」。', 'ok');
+    return;
+  }
+  log('套用样本「' + s.name + '」并写入…');
+  cloneRun(true);
+}
+
+function advanceForm(res, startedAt){
+  const box = $('s_advance');
+  if (box && !box.checked) return;
+  let d0 = startedAt;
+  if (!d0 && res && res.draft && res.draft.startTime) d0 = new Date(Number(res.draft.startTime));
+  if (!d0) return;
+  let dur = parseFloat(($('f_dur').value || '').trim());
+  if (!dur && res && res.draft) dur = Number(res.draft.duration || 0);
+  if (!dur) return;
+  setFormDate(new Date(d0.getTime() + dur * 1000 + 600 * 1000));
+  log('开始时间已挪到下一条：' + $('f_date').value + ' ' + $('f_time').value + '（上一条结束 + 10 分钟）', 'ok');
+}
+
+initSamples();
 
 async function cloneRead(){ return cloneRun(false); }
 async function cloneWrite(){ return cloneRun(true); }
@@ -1356,7 +1408,6 @@ async function studioStart(){
   }
   if (new URLSearchParams(location.search).get('studio') === 'inline') inlineStudio();
 })();
-
 </script>
 
 </body>
@@ -1377,12 +1428,128 @@ ACCOUNTS_PATH = os.path.join(DATA_DIR, "accounts.json")
 PRESETS_PATH = os.path.join(DATA_DIR, "presets.json")
 
 
+def _clean_exe_path(value):
+    """把注册表里的 InstallLocation / DisplayIcon / UninstallString 变成目录。"""
+    v = (value or "").strip()
+    if not v:
+        return ""
+    if v.startswith('"'):
+        v = v[1:].split('"', 1)[0]
+    else:
+        v = re.split(r",\s*\d+\s*$", v)[0]          # "xxx.exe",0
+        v = re.split(r"\s+/[A-Za-z]", v, 1)[0]      # "uninst.exe" /S
+    v = os.path.expandvars(v.strip().strip('"')).strip()
+    if not v:
+        return ""
+    if v.lower().endswith((".exe", ".ico", ".dll", ".bat", ".cmd")) or os.path.isfile(v):
+        v = os.path.dirname(v)
+    return v
+
+
+def _registry_emulator_dirs():
+    """从卸载注册表里找 MuMu / 雷电 / 夜神 / BlueStacks 等模拟器的安装目录。"""
+    dirs = []
+    if os.name != "nt":
+        return dirs
+    try:
+        import winreg
+    except Exception:
+        return dirs
+    try:
+        views = [winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
+                 winreg.KEY_READ | winreg.KEY_WOW64_32KEY]
+    except Exception:
+        views = [winreg.KEY_READ]
+    subs = [r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"]
+    pat = re.compile(r"MuMu|LDPlayer|leidian|雷电|Nox|夜神|BlueStacks|逍遥|MEmu", re.I)
+    seen = set()
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for sub in subs:
+            for view in views:
+                try:
+                    root = winreg.OpenKey(hive, sub, 0, view)
+                except OSError:
+                    continue
+                try:
+                    try:
+                        count = winreg.QueryInfoKey(root)[0]
+                    except OSError:
+                        count = 0
+                    for i in range(count):
+                        try:
+                            name = winreg.EnumKey(root, i)
+                            key = winreg.OpenKey(root, name)
+                        except OSError:
+                            continue
+                        vals = {}
+                        try:
+                            for vn in ("DisplayName", "InstallLocation",
+                                       "DisplayIcon", "UninstallString"):
+                                try:
+                                    v = winreg.QueryValueEx(key, vn)[0]
+                                except OSError:
+                                    continue
+                                if isinstance(v, str) and v.strip():
+                                    vals[vn] = v.strip()
+                        finally:
+                            key.Close()
+                        disp = vals.get("DisplayName", "")
+                        if not disp or not pat.search(disp):
+                            continue
+                        for vn in ("InstallLocation", "DisplayIcon", "UninstallString"):
+                            path = _clean_exe_path(vals.get(vn, ""))
+                            if path and path.lower() not in seen:
+                                seen.add(path.lower())
+                                dirs.append(path)
+                finally:
+                    root.Close()
+    return dirs
+
+
+def _mumu_install_dirs():
+    """MuMu 自己的 install_config.json 里也有安装目录（注册表有时没有）。"""
+    dirs = []
+    appdata = os.environ.get("APPDATA") or ""
+    cfg = os.path.join(appdata, "Netease", "MuMuPlayer", "install_config.json")
+    try:
+        raw = open(cfg, encoding="utf-8", errors="ignore").read()
+    except OSError:
+        return dirs
+    # 只取顶层 install_dir；同一文件里还有组件级的 install_dir，不是模拟器根目录
+    m = re.search(r'"install_dir"\s*:\s*"((?:[^"\\]|\\.)*)"', raw)
+    if m:
+        v = m.group(1).replace("\\\\", "\\").strip()
+        if v:
+            dirs.append(v)
+    return dirs
+
+
+def _adb_paths_for_dir(d):
+    """一个安装目录下所有可能放 adb.exe 的位置。"""
+    out = []
+    for rel in (r"shell\adb.exe",
+                r"emulator\shell\adb.exe",
+                r"emulator\adb.exe",
+                r"nx_main\adb.exe",
+                r"nx_device\12.0\shell\adb.exe",
+                r"adb.exe",
+                r"bin\adb.exe",
+                r"LDPlayer9\adb.exe",
+                r"LDPlayer\LDPlayer9\adb.exe"):
+        p = os.path.join(d, rel)
+        if os.path.isfile(p):
+            out.append(p)
+    return out
+
+
 def _adb_candidates():
-    """自动找 adb：环境变量 > 常见模拟器安装位置 > PATH。"""
+    """自动找 adb：KEEP_ADB > 注册表/配置文件里的模拟器目录 > 常见位置 > PATH。"""
     cands = []
     envp = (os.environ.get("KEEP_ADB") or "").strip()
     if envp:
         cands.append(envp)
+    dirs = _registry_emulator_dirs() + _mumu_install_dirs()
     bases = [
         os.environ.get("ProgramFiles") or r"C:\Program Files",
         os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)",
@@ -1405,15 +1572,100 @@ def _adb_candidates():
             continue
         for rel in rels:
             cands.append(os.path.join(base, rel))
+    # 模拟器装到别的盘、别的目录时，注册表/配置文件兜底
+    for d in dirs:
+        cands.extend(_adb_paths_for_dir(d))
+    # 各盘根目录下的常见布局（不遍历所有盘符，避免碰到断开的网络盘卡住）
+    drives = ["C:\\", "D:\\", "E:\\"]
+    sysdrive = (os.environ.get("SystemDrive") or "C:").rstrip("\\") + "\\"
+    if sysdrive not in drives:
+        drives.insert(0, sysdrive)
+    for drive in drives:
+        for rel in (r"Netease\MuMuPlayer-12.0\shell\adb.exe",
+                    r"Program Files\Netease\MuMuPlayer-12.0\shell\adb.exe",
+                    r"MuMuPlayer-12.0\shell\adb.exe",
+                    r"MuMu12\shell\adb.exe",
+                    r"LDPlayer\LDPlayer9\adb.exe",
+                    r"LDPlayer9\adb.exe",
+                    r"Nox\bin\adb.exe",
+                    r"模拟器\MuMu12\shell\adb.exe",
+                    r"模拟器\LDPlayer9\adb.exe"):
+            cands.append(os.path.join(drive, rel))
     found = shutil.which("adb")
     if found:
         cands.append(found)
     cands.append("adb")
-    return cands
+    out, seen = [], set()
+    for p in cands:
+        if not p:
+            continue
+        key = os.path.normcase(os.path.abspath(p)) if os.path.isabs(p) else p.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(p)
+    return out
 
 
-ADB_EXE_CANDIDATES = _adb_candidates()
-ADB_DEVICE_CANDIDATES = ["127.0.0.1:16384", "127.0.0.1:7555", "emulator-5554"]
+def _mumu_adb_ports():
+    """MuMu 多开时 adb 端口是 16384、16416、16448…，从 vm_config.json 里读。"""
+    ports = []
+    dirs = _mumu_install_dirs()
+    dirs += [d for d in _registry_emulator_dirs() if "mumu" in d.lower()]
+    seen = set()
+    for d in dirs:
+        if d.lower() in seen:
+            continue
+        seen.add(d.lower())
+        for f in glob.glob(os.path.join(d, "vms", "*", "configs", "vm_config.json")):
+            try:
+                raw = open(f, encoding="utf-8", errors="ignore").read()
+            except OSError:
+                continue
+            for m in re.finditer(r'"adb"\s*:\s*\{[^}]*?"host_port"\s*:\s*"?(\d+)"?', raw):
+                try:
+                    ports.append(int(m.group(1)))
+                except ValueError:
+                    pass
+    return ports
+
+
+def _adb_ports():
+    ports = _mumu_adb_ports() + [16384 + 32 * i for i in range(4)]
+    ports += [7555, 5555, 62001, 62025, 21503]
+    out = []
+    for p in ports:
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def _port_open(port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(0.12)
+    try:
+        return s.connect_ex(("127.0.0.1", int(port))) == 0
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+_ADB_CACHE = []
+
+
+def _adb_exe():
+    global _ADB_CACHE
+    if not _ADB_CACHE:
+        _ADB_CACHE = _adb_candidates()
+    for p in _ADB_CACHE:
+        if os.path.isfile(p):
+            return p
+    for name in ("adb", "adb.exe"):
+        hit = shutil.which(name)
+        if hit:
+            return hit
+    return "adb"
 
 
 def load_accounts():
@@ -1446,17 +1698,6 @@ def save_presets(items):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(items, f, ensure_ascii=False, indent=2)
     os.replace(tmp, PRESETS_PATH)
-
-
-def _adb_exe():
-    for p in ADB_EXE_CANDIDATES:
-        if os.path.exists(p):
-            return p
-    for name in ("adb", "adb.exe"):
-        hit = shutil.which(name)
-        if hit:
-            return hit
-    return "adb"
 
 
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
@@ -1597,54 +1838,196 @@ def token_info(tok):
         return {}
 
 
-def fetch_token_from_adb():
-    # 从模拟器里把 Keep 已登录的 token 抠出来（需要 root）
-    adb = _adb_exe()
-    for dev in ADB_DEVICE_CANDIDATES:
-        _run([adb, "connect", dev], timeout=8)
-    rc, out, _ = _run([adb, "devices"])
+KEEP_MMKV = "/data/data/com.gotokeep.keep/files/mmkv"
+KEEP_USER_INFO = KEEP_MMKV + "/user_info"
+_TOKEN_RE = re.compile(r"eyJ[A-Za-z0-9_\-\.]{40,}")
+
+
+def _brief(data, limit=140):
+    try:
+        s = data.decode("utf-8", "ignore") if isinstance(data, bytes) else str(data)
+    except Exception:
+        s = str(data)
+    s = " ".join(s.split())
+    return s[-limit:]
+
+
+def _adb_on(adb, dev, args, timeout=25):
+    return _run([adb, "-s", dev] + list(args), timeout=timeout)
+
+
+def _adb_devices(adb):
+    """先连本机能连上的模拟器 adb 端口，再列 devices。"""
+    for port in _adb_ports():
+        if not _port_open(port):
+            continue
+        _run([adb, "connect", "127.0.0.1:%d" % port], timeout=6)
+    rc, out, err = _run([adb, "devices"], timeout=12)
     devs = []
     for line in out.decode("utf-8", "ignore").splitlines():
         parts = line.split()
         if len(parts) >= 2 and parts[1] == "device":
             devs.append(parts[0])
-    if not devs:
-        return {"ok": False, "error": "没连上模拟器：先把 MuMu 开起来，并在 Keep 里登录"}
-    last = ""
-    for dev in devs:
-        base = [adb, "-s", dev]
-        _run(base + ["root"], timeout=15)
-        time.sleep(1.2)
-        _run(base + ["shell", "rm -f /sdcard/_keep_ui.bin"], timeout=10)
-        _run(base + ["shell",
-                     "su -c 'cat /data/data/com.gotokeep.keep/files/mmkv/user_info' > /sdcard/_keep_ui.bin"],
-             timeout=20)
-        _run(base + ["shell",
-                     "cp /data/data/com.gotokeep.keep/files/mmkv/user_info /sdcard/_keep_ui.bin"],
-             timeout=20)
-        tmp = os.path.join(tempfile.gettempdir(), "_keep_ui_%d.bin" % os.getpid())
+    return devs, err
+
+
+def _ensure_root(adb, dev):
+    """返回 (是否 root, 说明, 原本是否已 root)。
+
+    MuMu 12 关掉「ROOT 权限」开关时 `adb root` 仍然可用；有些模拟器只带 su。
+    """
+    rc, out, _ = _adb_on(adb, dev, ["shell", "id"], timeout=8)
+    if b"uid=0" in out:
+        return True, "已是 root", True
+    _adb_on(adb, dev, ["root"], timeout=20)
+    deadline = time.time() + 8
+    while time.time() < deadline:
+        time.sleep(0.35)
+        rc, out, _ = _adb_on(adb, dev, ["shell", "id"], timeout=6)
+        if b"uid=0" in out:
+            return True, "adb root 成功", False
+    rc, out, _ = _adb_on(adb, dev, ["exec-out", "su", "-c", "id"], timeout=8)
+    if b"uid=0" in out:
+        return True, "su 可用", False
+    return False, "adb root 失败", False
+
+
+def _adb_read(adb, dev, path):
+    """读模拟器里的一个文件，返回 (bytes, 失败原因)。
+
+    依次尝试 exec-out cat、su -c cat、拷到 /sdcard/Download 再 pull。
+    exec-out 不经过 pty，不会混进 CRLF；pull 前先删旧文件，避免把 0 字节当成功。
+    """
+    why = []
+    rc, out, err = _adb_on(adb, dev, ["exec-out", "cat", path], timeout=25)
+    if rc == 0 and out:
+        return out, ""
+    why.append("cat " + (_brief(err or out) or "空文件"))
+
+    rc, out, err = _adb_on(adb, dev, ["exec-out", "su", "-c", "cat " + path], timeout=25)
+    if rc == 0 and out:
+        return out, ""
+    why.append("su " + (_brief(err or out) or "失败"))
+
+    remote = "/sdcard/Download/_keep_ui_%d.bin" % os.getpid()
+    tmp = os.path.join(tempfile.gettempdir(), "_keep_ui_%d.bin" % os.getpid())
+    _adb_on(adb, dev, ["shell", "rm", "-f", remote], timeout=8)
+    rc, out, err = _adb_on(adb, dev, ["shell", "cp", path, remote], timeout=20)
+    if rc != 0:
+        _adb_on(adb, dev, ["shell", "cat %s > %s" % (path, remote)], timeout=20)
+    try:
         if os.path.exists(tmp):
-            try:
-                os.remove(tmp)
-            except Exception:
-                pass
-        _run(base + ["pull", "/sdcard/_keep_ui.bin", tmp], timeout=25)
-        if not os.path.exists(tmp):
-            last = "读不到 user_info（模拟器要先 root）"
-            continue
-        raw = open(tmp, "rb").read().decode("utf-8", "ignore")
+            os.remove(tmp)
+    except OSError:
+        pass
+    rc, out, err = _adb_on(adb, dev, ["pull", remote, tmp], timeout=30)
+    data = b""
+    if os.path.exists(tmp):
+        try:
+            with open(tmp, "rb") as f:
+                data = f.read()
+        except OSError:
+            data = b""
         try:
             os.remove(tmp)
-        except Exception:
+        except OSError:
             pass
-        for tok in re.findall(r"eyJ[A-Za-z0-9_\-\.]{40,}", raw):
-            info = token_info(tok)
-            if "username" in info:
-                _run(base + ["unroot"], timeout=10)
-                return {"ok": True, "token": tok,
-                        "name": info.get("username") or "Keep 账号",
-                        "device": dev, "exp": info.get("exp"), "uid": info.get("_id")}
-        last = "模拟器里没有已登录的 token（Keep 没登录？）"
+    _adb_on(adb, dev, ["shell", "rm", "-f", remote], timeout=8)
+    if data:
+        return data, ""
+    why.append("pull " + (_brief(err or out) or "空文件"))
+    return b"", "；".join([w for w in why if w])
+
+
+def _adb_list(adb, dev, path, limit=60):
+    rc, out, err = _adb_on(adb, dev, ["shell", "ls", "-1", path], timeout=10)
+    if rc != 0:
+        return []
+    names = []
+    for line in out.decode("utf-8", "ignore").splitlines():
+        n = line.strip()
+        if not n or n.startswith("ls:") or len(n) > 120:
+            continue
+        names.append(n)
+        if len(names) >= limit:
+            break
+    return names
+
+
+def _token_candidates(raw):
+    """从文件内容里挑 JWT，按过期时间从新到旧排。"""
+    now = time.time()
+    out = []
+    for tok in _TOKEN_RE.findall(raw.decode("utf-8", "ignore")):
+        info = token_info(tok)
+        if not (info.get("username") or info.get("_id")):
+            continue
+        try:
+            exp = int(info.get("exp") or 0)
+        except (TypeError, ValueError):
+            exp = 0
+        score = exp if exp > now else exp // 2
+        out.append((score, tok, info))
+    out.sort(key=lambda x: x[0], reverse=True)
+    return out
+
+
+def fetch_token_from_adb():
+    """从模拟器里读出 Keep 已登录的 token（需要 adb root 或 su）。"""
+    adb = _adb_exe()
+    if not os.path.isfile(adb) and not shutil.which(adb):
+        return {"ok": False, "error": (
+            "没找到 adb.exe。请先安装 MuMu / 雷电 / 夜神模拟器；"
+            "如果模拟器装在自定义目录，设置环境变量 KEEP_ADB 指向它的 adb.exe，"
+            "再重开工具箱。")}
+    devs, derr = _adb_devices(adb)
+    if not devs:
+        msg = "没连上模拟器（adb：%s）" % adb
+        if derr:
+            msg += "。%s" % _brief(derr, 100)
+        msg += "。请先打开 MuMu / 雷电，等它进到桌面，并在 Keep 里登录后重试。"
+        return {"ok": False, "error": msg}
+
+    last = ""
+    for dev in devs:
+        root_ok, root_note, was_root = _ensure_root(adb, dev)
+        raw, why = _adb_read(adb, dev, KEEP_USER_INFO)
+        found = _token_candidates(raw) if raw else []
+        source = KEEP_USER_INFO
+        if not found:
+            # Keep 换过存储位置/文件名时，扫一遍 mmkv 目录（跳过 .crc）
+            for n in _adb_list(adb, dev, KEEP_MMKV):
+                if n.endswith(".crc") or n.startswith("."):
+                    continue
+                data, _ = _adb_read(adb, dev, KEEP_MMKV + "/" + n)
+                toks = _token_candidates(data) if data else []
+                if toks:
+                    found = toks
+                    source = KEEP_MMKV + "/" + n
+                    break
+        if found:
+            _, tok, info = found[0]
+            if root_ok and not was_root:
+                _run([adb, "-s", dev, "unroot"], timeout=10)
+            return {"ok": True, "token": tok,
+                    "name": info.get("username") or info.get("nickname") or "Keep 账号",
+                    "device": dev, "exp": info.get("exp"), "uid": info.get("_id"),
+                    "adb": adb, "root": root_note, "source": source}
+
+        if root_ok and not was_root:
+            _run([adb, "-s", dev, "unroot"], timeout=10)
+        if not root_ok:
+            last = ("连上了 %s，但读不到 Keep 数据（%s）。"
+                    "MuMu：设置中心 → 其他 → 开启 ROOT 权限；"
+                    "雷电：设置 → 其他设置 → 开启 root 权限。"
+                    "改完重启模拟器再试。" % (dev, root_note))
+        elif raw:
+            last = ("已连上 %s，也读到了 Keep 数据，但里面没有已登录的 token。"
+                    "请先在模拟器里打开 Keep 完成登录，再点一次。" % dev)
+        else:
+            last = ("连上了 %s，但读不到 %s（%s）。"
+                    "请确认模拟器已 root、Keep 已登录后重试。"
+                    % (dev, KEEP_USER_INFO, why))
     return {"ok": False, "error": last or "没拿到 token"}
 
 
@@ -1696,41 +2079,89 @@ def synth_heart_rate(avg, maxhr, duration):
             "wearableDevices": []}
 
 
-def synth_cross_km(distance_m, duration_s, cadence, region, laps=None):
+def synth_cross_km(distance_m, duration_s, cadence, region, laps=None, calorie=None):
+    """生成跨公里分段（Keep 的 crossKmPoints）。
+
+    laps 留空 → 按每整公里切分，最后一段是剩下的一小截（和 Keep 原生记录一样）；
+    laps 填数字 → 均分成这么多段。每段时长在均分基础上做 ±1.2% 的确定性浮动
+    （不用随机数，同样输入永远同样输出），各段加起来正好等于总时长。
+    """
     dist = float(distance_m or 0)
     dur = float(duration_s or 0)
     if dist <= 0 or dur <= 0:
         return None
     km = dist / 1000.0
-    n = int(laps) if laps else int(math.ceil(km - 1e-9))
-    n = max(1, n)
-    seg_km = km / float(n)
     lat = (region or {}).get("startLatitude") or (region or {}).get("latitude")
     lon = (region or {}).get("startLongitude") or (region or {}).get("longitude")
+    if laps:
+        n = max(1, int(laps))
+        bounds = [km * (i + 1) / float(n) for i in range(n)]
+    else:
+        full = int(math.floor(km + 1e-9))
+        bounds = [float(i + 1) for i in range(full)]
+        tail = km - full
+        if not bounds:
+            bounds = [km]
+        elif tail > 0.005:
+            bounds.append(km)
+        else:
+            bounds[-1] = km
+        bounds = [min(b, km) for b in bounds]
+    seg_km_list = []
+    prev = 0.0
+    for b in bounds:
+        seg_km_list.append(max(b - prev, 0.0))
+        prev = b
+    weights = []
+    for i, sk in enumerate(seg_km_list):
+        factor = 1.0 + 0.012 * math.sin((i + 1) * 1.7)
+        if len(seg_km_list) > 2 and i == len(seg_km_list) - 1 and sk < 0.5:
+            factor *= 0.96          # 最后一小截通常是最后冲刺，略快
+        weights.append(sk * factor)
+    total_w = sum(weights) or 1.0
+    cal_total = 0.0
+    if calorie not in (None, ""):
+        try:
+            cal_total = float(calorie)
+        except (TypeError, ValueError):
+            cal_total = 0.0
     out = []
     d_acc = 0.0
     t_acc = 0.0
     steps_acc = 0.0
-    for i in range(n):
-        d_acc += seg_km
-        seg_t = dur * (d_acc / km)
-        seg_dur = max(seg_t - t_acc, 0.0)
+    cal_acc = 0
+    for i, sk in enumerate(seg_km_list):
+        if sk <= 0:
+            continue
+        d_acc += sk
+        seg_dur = dur * (weights[i] / total_w)
+        t_acc += seg_dur
+        # 卡路里按累计时间取整，保证各段加起来正好等于总数
+        cal_now = int(round(cal_total * min(t_acc / dur, 1.0))) if cal_total else 0
+        seg_cal = max(0, cal_now - cal_acc)
+        cal_acc = cal_now
         steps = (float(cadence) * seg_dur / 60.0) if cadence else None
         if steps:
             steps_acc += steps
         out.append({
             "id": None,
-            "kmPace": int(round(seg_dur / seg_km)) if seg_km else 0,
+            "kmPace": int(round(seg_dur / sk)) if sk else 0,
             "kmNO": i + 1,
             "latitude": lat, "longitude": lon, "altitude": 0.0,
-            "timestamp": int(round(seg_t * 1000)),
-            "totalDistance": round(d_acc * 1000, 1),
-            "totalDuration": round(seg_t, 1),
+            "timestamp": int(round(t_acc * 1000)),
+            "totalDistance": round(min(d_acc, km) * 1000, 1),
+            "totalDuration": round(t_acc, 1),
             "totalSteps": round(steps_acc, 1) if cadence else None,
             "averagePointsNum": 0.0, "averageAccuracyRadius": 0.0,
-            "totalCalories": 0, "averageHeartRate": 0,
+            "totalCalories": seg_cal,
+            "averageHeartRate": 0,
         })
-        t_acc = seg_t
+    if not out:
+        return None
+    out[-1]["totalDistance"] = round(km * 1000, 1)
+    out[-1]["totalDuration"] = round(dur, 1)
+    if cadence:
+        out[-1]["totalSteps"] = round(float(cadence) * dur / 60.0, 1)
     return out
 
 
@@ -1778,12 +2209,16 @@ def apply_clone_fields(draft, model, fields):
         if hr:
             draft["heartRate"] = hr
     if km > 0:
-        ck = synth_cross_km(dist, dur, cad, draft.get("region"), f.get("laps"))
+        ck = synth_cross_km(dist, dur, cad, draft.get("region"), f.get("laps"),
+                            draft.get("calorie"))
         if ck:
             hr_fill = (draft.get("heartRate") or {}).get("averageHeartRate")
             if hr_fill:
-                for item in ck:
-                    item["averageHeartRate"] = hr_fill
+                n = len(ck)
+                for i, item in enumerate(ck):
+                    # 心率漂移：前段略低于平均、后段略高，最后一段最高
+                    frac = (i / float(n - 1)) if n > 1 else 0.5
+                    item["averageHeartRate"] = int(round(hr_fill * (0.97 + 0.06 * frac)))
             draft["crossKmPoints"] = ck
     if draft.get("specialDistancePoints") is None:
         draft["specialDistancePoints"] = []
@@ -2047,28 +2482,86 @@ def _browser_exe():
     return None
 
 
+
+def _ui_window_count():
+    """数一下桌面上标题正好是「Keep 工具箱」的窗口（浏览器标签页标题更长，不算）。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        hits = [0]
+        proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        wanted = set([APP_NAME, "Keep 工具箱"])
+
+        def _cb(hwnd, _lparam):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            n = user32.GetWindowTextLengthW(hwnd)
+            if n <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(hwnd, buf, n + 1)
+            if (buf.value or "").strip() in wanted:
+                hits[0] += 1
+            return True
+
+        user32.EnumWindows(proto(_cb), 0)
+        return hits[0]
+    except Exception:
+        return 0
+
+
+def _spawn_app_window(exe, url):
+    """用 Chromium 的 --app 模式开一个无地址栏的独立窗口。"""
+    # 不要传 _STARTUPINFO：里面的 SW_HIDE 会把浏览器窗口藏起来
+    subprocess.Popen(
+        [exe, "--app=" + url, "--window-size=1180,900",
+         "--user-data-dir=" + os.path.join(DATA_DIR, "ui-profile"),
+         "--no-first-run", "--no-default-browser-check"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+    )
+    return True
+
+
+def _open_app_window(url):
+    """开独立窗口；成功返回 True（调用方就不要再开标签页了）。"""
+    exe = _browser_exe()
+    if not exe:
+        return False
+    try:
+        import ctypes  # noqa: F401  （数窗口要用它）
+        can_count = True
+    except Exception:
+        can_count = False
+    if not can_count:
+        # 判断不了窗口是否出现时，宁可只开一次窗口，也不要再补一个标签页
+        try:
+            return _spawn_app_window(exe, url)
+        except Exception:
+            return False
+    for _attempt in range(2):
+        before = _ui_window_count()
+        try:
+            _spawn_app_window(exe, url)
+        except Exception:
+            return False
+        for _ in range(24):          # 每次最多等 6 秒
+            time.sleep(0.25)
+            if _ui_window_count() > before:
+                return True
+    return False
+
+
 def open_ui(url):
     """默认用 --app 模式打开：没有地址栏和标签页，看起来就是一个独立软件窗口。
-    找不到 Chromium 浏览器、或设了 KEEP_TOOLBOX_UI=tab 时，退回普通浏览器标签页。"""
+    只有独立窗口确实起不来时，才退回普通浏览器标签页——避免一次弹两个。"""
     if os.environ.get("KEEP_TOOLBOX_UI", "app").lower() != "tab":
-        exe = _browser_exe()
-        if exe:
-            try:
-                # 不要传 _STARTUPINFO：里面的 SW_HIDE 会把浏览器窗口藏起来
-                proc = subprocess.Popen(
-                    [exe, "--app=" + url, "--window-size=1180,900",
-                     "--user-data-dir=" + os.path.join(DATA_DIR, "ui-profile"),
-                     "--no-first-run", "--no-default-browser-check"],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                )
-                for _ in range(12):
-                    time.sleep(0.25)
-                    if proc.poll() is not None:
-                        break  # 浏览器自己退出了，退回标签页
-                else:
-                    return
-            except Exception:
-                pass
+        try:
+            if _open_app_window(url):
+                return
+        except Exception:
+            pass
     try:
         webbrowser.open(url)
     except Exception:

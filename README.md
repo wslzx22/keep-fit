@@ -25,7 +25,7 @@
 | 功能 | 说明 |
 | --- | --- |
 | 从 FIT 导入 | 解析 `.fit`，生成可编辑草稿，写入 Keep |
-| 克隆成 Keep App（带地图） | 复用一条已有记录的 `geoPoints`，可改时间/距离/心率/步频 |
+| 克隆成 Keep App（带地图） | 复用一条已有记录的 `geoPoints`，可改时间/距离/心率/步频；内置 10 条 2.0–2.1 km 现成样本，选一条就能直接写 |
 | 一键导入到手机 | 推文件到 `/sdcard/Download`，驱动 Keep 自带的「运动数据文件导入」，记录带地图、来源为「运动数据文件导入」 |
 | 手填数据 | 不传文件，直接填距离和时长 |
 | 直接请求 | 自己贴 JSON 打接口，调试用 |
@@ -87,8 +87,8 @@ docs/               使用说明、第三方组件声明、发布清单
 见 [docs/构建安装包.md](docs/构建安装包.md)。一次性脚本：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File keep-tool\_build\build.ps1 -Version 1.3.4
-# 产物：keep-tool\_build\KeepToolbox-Setup-1.3.4.exe
+powershell -ExecutionPolicy Bypass -File keep-tool\_build\build.ps1 -Version 1.3.5
+# 产物：keep-tool\_build\KeepToolbox-Setup-1.3.5.exe
 ```
 
 构建会检查 payload 里没有 token / 日志 / `.fit` / JWT 残留，任何一项命中直接失败。
