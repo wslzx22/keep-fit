@@ -1,8 +1,7 @@
 using System;
 using System.Reflection;
-
-
-using System.Collections.Generic;
+using System.Management;
+using System.Text.RegularExpressions;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -13,17 +12,17 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Keep 工具箱 安装程序")]
 [assembly: AssemblyProduct("Keep 工具箱")]
-[assembly: AssemblyDescription("Keep 工具箱 v1.3.0 安装包（Keep 工具箱 + 路线工坊）")]
+[assembly: AssemblyDescription("Keep 工具箱 v__APP_VERSION__ 安装包（Keep 工具箱 + 路线工坊）")]
 [assembly: AssemblyCompany("Keep 工具箱")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("__APP_VERSION__.0")]
+[assembly: AssemblyFileVersion("__APP_VERSION__.0")]
 
 namespace KeepToolboxSetup
 {
     static class Program
     {
         internal const string AppName = "Keep 工具箱";
-        internal const string AppVersion = "1.3.0";
+        internal const string AppVersion = "__APP_VERSION__";
         private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\KeepToolbox";
 
         // 界面上选的安装目录；为空时用环境变量 / %LOCALAPPDATA% 的默认值
@@ -109,25 +108,14 @@ namespace KeepToolboxSetup
             string target = string.IsNullOrEmpty(ChosenDir)
                 ? TargetDir
                 : Path.GetFullPath(ChosenDir);
-            StopRunningFrom(target);
-
-            // 有些机器上 %LOCALAPPDATA%\KeepToolbox 会被安全软件/旧残留挡住，
-            // 建目录失败时退到 %USERPROFILE%\KeepToolbox，别直接装失败。
-            try
-            {
-                Directory.CreateDirectory(target);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                string fallback = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "KeepToolbox");
-                if (string.Equals(fallback, target, StringComparison.OrdinalIgnoreCase)) throw;
-                Directory.CreateDirectory(fallback);
-                target = fallback;
-            }
+            target = ValidateTarget(target);
             InstalledDir = target;
-
             string dataDir = Path.Combine(target, "data");
+            RejectLink(dataDir);
+            bool existing = IsInstalled(target);
+            string pending = Path.Combine(target, ".KeepToolbox.installing");
+            RejectLink(pending);
+
             int failed = 0;
             string firstFailed = "";
 
@@ -136,24 +124,21 @@ namespace KeepToolboxSetup
                 if (s == null) throw new InvalidOperationException("安装包损坏：找不到内置的 payload.zip");
                 using (ZipArchive zip = new ZipArchive(s, ZipArchiveMode.Read))
                 {
+                    // 先检查完整目录树，再停旧版本和写文件。任何链接或越界路径均中止。
+                    foreach (ZipArchiveEntry e in zip.Entries) CheckedDestination(target, e.FullName);
+                    Directory.CreateDirectory(target);
+                    if (existing) StopRunningFrom(target);
+                    if (!File.Exists(pending)) File.WriteAllText(pending, "KeepToolbox setup");
                     int total = zip.Entries.Count;
                     int i = 0;
                     foreach (ZipArchiveEntry e in zip.Entries)
                     {
                         string rel = e.FullName.Replace('/', Path.DirectorySeparatorChar);
-                        string dst = Path.Combine(target, rel);
+                        string dst = CheckedDestination(target, rel);
 
-                        // data\ 是用户数据，重装时不要覆盖
-                        bool isData = rel.StartsWith("data" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-
-                        if (string.IsNullOrEmpty(e.Name))
+                        if (!string.IsNullOrEmpty(e.Name))
                         {
-                            try { Directory.CreateDirectory(dst); } catch { }
-                        }
-                        else if (!isData)
-                        {
-                            string dir = Path.GetDirectoryName(dst);
-                            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                            Directory.CreateDirectory(Path.GetDirectoryName(dst));
                             if (!ExtractWithRetry(e, dst))
                             {
                                 failed++;
@@ -168,28 +153,20 @@ namespace KeepToolboxSetup
 
             Directory.CreateDirectory(dataDir);
 
-            // 升级时清掉旧版本残留的打赏二维码（新版已经不带这个功能）
-            try
-            {
-                string appDir = Path.Combine(target, "app");
-                if (Directory.Exists(appDir))
-                {
-                    foreach (string stale in Directory.GetFiles(appDir, "donate_qr*.png"))
-                    {
-                        try { File.Delete(stale); Log("removed stale " + stale); } catch { }
-                    }
-                }
-            }
-            catch { }
             if (failed > 0)
             {
                 throw new IOException(
                     "有 " + failed + " 个文件没写进去（" + firstFailed + " …）。\r\n\r\n" +
                     "常见原因是旧版本还开着、或者杀毒软件正在盯着这个目录。\r\n" +
-                    "请关掉已经打开的「Keep 工具箱」和杀毒软件拦截后再点一次安装。\r\n" +
+                    "请关闭正在运行的工具箱并检查安装目录写入权限，再重试。\r\n" +
                     "已经写进去的文件不受影响，重装会覆盖。");
             }
 
+            File.Delete(pending);
+            // Silent extraction for offline validation or a portable copy. Leave Windows
+            // settings, the existing uninstall registration and shortcuts untouched.
+            if (report == null && Environment.GetEnvironmentVariable("KEEP_TOOLBOX_EXTRACT_ONLY") == "1")
+                return;
             if (Environment.GetEnvironmentVariable("KEEP_TOOLBOX_NO_SHORTCUTS") != "1")
             {
                 // 快捷方式建失败（比如组策略限制）不算致命，安装本身已经完成了
@@ -197,9 +174,10 @@ namespace KeepToolboxSetup
                 catch (Exception ex) { Log("shortcuts failed: " + ex.Message); }
             }
             WriteUninstallEntry(target);
-            if (Environment.GetEnvironmentVariable("KEEP_TOOLBOX_NO_AUTOSTART") != "1")
+            // 只在交互安装时应用用户勾选状态，静默升级保留原设置。
+            if (report != null)
             {
-                try { WriteRunEntry(target); Log("autostart ok"); }
+                try { SetRunEntry(target, Environment.GetEnvironmentVariable("KEEP_TOOLBOX_NO_AUTOSTART") != "1"); }
                 catch (Exception ex) { Log("autostart failed: " + ex.Message); }
             }
             Log("install done -> " + target);
@@ -217,55 +195,90 @@ namespace KeepToolboxSetup
             catch { }
         }
 
-        // 单个文件写入：清只读属性、占用时重试；返回 false 表示这个文件最终没写成
-        private static bool ExtractWithRetry(ZipArchiveEntry e, string dst)
+        private static bool IsInstalled(string root)
         {
-            for (int attempt = 0; attempt < 6; attempt++)
-            {
-                try
-                {
-                    if (File.Exists(dst))
-                    {
-                        try { File.SetAttributes(dst, FileAttributes.Normal); } catch { }
-                        try { File.Delete(dst); } catch { }
-                    }
-                    e.ExtractToFile(dst, true);
-                    return true;
-                }
-                catch (UnauthorizedAccessException) { }
-                catch (IOException) { }
-                Thread.Sleep(200);
-            }
-            // 直接写被系统策略/杀软文件夹保护拦下时，退回用系统自带的 copy 再试一次
-            return CopyViaShell(e, dst);
+            return File.Exists(Path.Combine(root, "app", "keep_tool.py")) &&
+                   File.Exists(Path.Combine(root, "py", "pythonw.exe")) &&
+                   File.Exists(Path.Combine(root, "启动.vbs")) &&
+                   File.Exists(Path.Combine(root, "卸载.vbs"));
         }
 
-        // 先把条目解到临时文件，再让 cmd 复制过去：cmd 走的是另一条写入路径，
-        // 在「桌面/文档被保护」这类策略下常常能过，而 .NET 的 FileStream 直接被拒。
-        private static bool CopyViaShell(ZipArchiveEntry e, string dst)
+        private static void RejectLink(string path)
         {
-            string tmp = Path.Combine(Path.GetTempPath(), "keeptb_" + Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
-                e.ExtractToFile(tmp, true);
-                ProcessStartInfo psi = new ProcessStartInfo("cmd.exe",
-                    "/c copy /y \"" + tmp + "\" \"" + dst + "\"");
-                psi.UseShellExecute = false;
-                psi.CreateNoWindow = true;
-                using (Process p = Process.Start(psi))
-                {
-                    if (p != null) p.WaitForExit(30000);
-                }
-                if (!File.Exists(dst)) return false;
-                Log("shell copy fallback ok: " + dst);
-                return true;
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException("请选择不含符号链接或联接点的安装目录。");
             }
-            catch (Exception ex)
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+
+        internal static string ValidateTarget(string value)
+        {
+            string root = Path.GetFullPath(value).TrimEnd('\\');
+            if (!Regex.IsMatch(root, @"^[A-Za-z]:\\.") || root.Contains("%"))
+                throw new InvalidOperationException("请选择本地磁盘中的独立文件夹，路径不能含百分号。");
+            for (DirectoryInfo d = new DirectoryInfo(root); d != null; d = d.Parent)
+                RejectLink(d.FullName);
+            string marker = Path.Combine(root, ".KeepToolbox.installing");
+            RejectLink(marker);
+            if (Directory.Exists(root) && !IsInstalled(root) &&
+                !(File.Exists(marker) && File.ReadAllText(marker) == "KeepToolbox setup"))
             {
-                Log("shell copy fallback failed: " + dst + "  " + ex.Message);
+                // 卸载后可能只保留 data 或旧版 Python 缓存。禁止覆盖非本工具的已有文件。
+                foreach (string item in Directory.GetFileSystemEntries(root))
+                {
+                    if (string.Equals(Path.GetFileName(item), "data", StringComparison.OrdinalIgnoreCase) &&
+                        Directory.Exists(item)) continue;
+                    throw new InvalidOperationException("所选目录已有其他文件，请选择空目录或现有的 Keep 工具箱目录。");
+                }
+            }
+            return root;
+        }
+
+        private static string CheckedDestination(string root, string name)
+        {
+            if (Path.IsPathRooted(name) || name.Contains(":"))
+                throw new InvalidDataException("安装文件路径无效。");
+            string path = root;
+            foreach (string part in name.Replace('/', '\\').Split('\\'))
+            {
+                if (part == "" || part == "." || part == ".." ||
+                    (path == root && part.Equals("data", StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidDataException("安装包包含非法目录。");
+                path = Path.Combine(path, part);
+                RejectLink(path);
+            }
+            string full = Path.GetFullPath(path);
+            if (!full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("安装文件路径超出安装目录。");
+            return full;
+        }
+
+        // 单个文件先写入同目录临时文件，再替换旧文件。写入失败时保留旧文件。
+        private static bool ExtractWithRetry(ZipArchiveEntry e, string dst)
+        {
+            string tmp = Path.Combine(Path.GetDirectoryName(dst), Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                e.ExtractToFile(tmp, false);
+                for (int attempt = 0; attempt < 6; attempt++)
+                {
+                    try
+                    {
+                        RejectLink(dst);
+                        if (File.Exists(dst)) File.Replace(tmp, dst, null);
+                        else File.Move(tmp, dst);
+                        return true;
+                    }
+                    catch (UnauthorizedAccessException) { }
+                    catch (IOException) { }
+                    Thread.Sleep(200);
+                }
                 return false;
             }
-            finally { try { File.Delete(tmp); } catch { } }
+            finally { if (File.Exists(tmp)) File.Delete(tmp); }
         }
 
         internal static void Launch()
@@ -273,32 +286,53 @@ namespace KeepToolboxSetup
             string root = string.IsNullOrEmpty(InstalledDir) ? TargetDir : InstalledDir;
             string vbs = Path.Combine(root, "启动.vbs");
             if (File.Exists(vbs))
-                Process.Start(new ProcessStartInfo("wscript.exe", "\"" + vbs + "\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "wscript.exe"), "\"" + vbs + "\"") { UseShellExecute = true });
         }
 
-        // 把还在跑的旧版本停掉（只认装在本目录里的那份，别误伤别的 python）
+        private static bool RunsScript(string command, string exe, string script)
+        {
+            string pattern = "^\\s*\"?" + Regex.Escape(exe) + "\"?\\s+\"?" + Regex.Escape(script) + "\"?\\s*$";
+            return Regex.IsMatch(command, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        }
+
+        // 仅处理本安装内置解释器，且命令行必须精确匹配工具箱入口脚本。
         private static void StopRunningFrom(string target)
         {
+            string python = Path.Combine(target, "py", "python.exe");
+            string pythonw = Path.Combine(target, "py", "pythonw.exe");
+            string tool = Path.Combine(target, "app", "keep_tool.py");
+            string node = Path.Combine(target, "app", "node", "node.exe");
+            string server = Path.Combine(target, "app", "fit-route-studio", "src", "server.js");
+            StringComparer cmp = StringComparer.OrdinalIgnoreCase;
             try
             {
-                string pat = target.Replace("'", "''");
-                string cmd =
-                    "-NoProfile -WindowStyle Hidden -Command \"" +
-                    "$t = '" + pat + "'; " +
-                    "Get-CimInstance Win32_Process | Where-Object { " +
-                    "  ($_.ExecutablePath -and $_.ExecutablePath -like ($t.TrimEnd('\\') + '\\*')) -or " +
-                    "  ($_.CommandLine -and $_.CommandLine -like ('*' + $t + '*') -and $_.CommandLine -like '*keep_tool.py*') " +
-                    "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; " +
-                    "Start-Sleep -Milliseconds 600\"";
-                ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", cmd);
-                psi.CreateNoWindow = true;
-                psi.UseShellExecute = false;
-                using (Process p = Process.Start(psi))
+                using (var search = new ManagementObjectSearcher(
+                    "SELECT ProcessId, ExecutablePath, CommandLine FROM Win32_Process " +
+                    "WHERE Name='python.exe' OR Name='pythonw.exe' OR Name='node.exe'"))
+                using (var results = search.Get())
+                foreach (ManagementObject item in results)
                 {
-                    if (p != null) p.WaitForExit(8000);
+                    string exe = (string)item["ExecutablePath"];
+                    string command = (string)item["CommandLine"];
+                    if (string.IsNullOrEmpty(exe) || string.IsNullOrEmpty(command)) continue;
+                    bool match = ((cmp.Equals(exe, python) || cmp.Equals(exe, pythonw)) &&
+                                  RunsScript(command, exe, tool)) ||
+                        (cmp.Equals(exe, node) && (RunsScript(command, exe, server) ||
+                         RunsScript(command, exe, @"src\server.js") || RunsScript(command, exe, "src/server.js")));
+                    if (!match) continue;
+                    try
+                    {
+                        using (Process p = Process.GetProcessById(Convert.ToInt32(item["ProcessId"])))
+                        {
+                            if (p.HasExited || !cmp.Equals(p.MainModule.FileName, exe)) continue;
+                            p.Kill();
+                            p.WaitForExit(5000);
+                        }
+                    }
+                    catch (Exception ex) { Log("stop failed: " + ex.Message); }
                 }
             }
-            catch { /* 停不掉就让后面的覆盖去报错，别在这里卡住 */ }
+            catch (Exception ex) { Log("service check failed: " + ex.Message); }
         }
 
         // ------------------------------------------------------------ 快捷方式
@@ -334,7 +368,15 @@ namespace KeepToolboxSetup
             object lnk = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null,
                                                 shell, new object[] { lnkPath });
             Type lnkType = lnk.GetType();
-            lnkType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, lnk, new object[] { "wscript.exe" });
+            if (File.Exists(lnkPath))
+            {
+                RejectLink(lnkPath);
+                string oldTarget = (string)lnkType.InvokeMember("TargetPath", BindingFlags.GetProperty, null, lnk, null);
+                string oldArgs = (string)lnkType.InvokeMember("Arguments", BindingFlags.GetProperty, null, lnk, null);
+                if (!string.Equals(Path.GetFileName(oldTarget), "wscript.exe", StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(oldArgs.Trim('"'), vbsPath, StringComparison.OrdinalIgnoreCase)) return;
+            }
+            lnkType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, lnk, new object[] { Path.Combine(Environment.SystemDirectory, "wscript.exe") });
             lnkType.InvokeMember("Arguments", BindingFlags.SetProperty, null, lnk, new object[] { "\"" + vbsPath + "\"" });
             lnkType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, lnk,
                                  new object[] { Path.GetDirectoryName(vbsPath) });
@@ -345,15 +387,28 @@ namespace KeepToolboxSetup
 
         // ------------------------------------------------------------ 卸载项（控制面板里能看到）
         // 登录后自动启动：写 HKCU 的 Run 项（目标用户自己可写，不需要管理员权限）。
-        private static void WriteRunEntry(string target)
+        private const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        internal static bool AutoStartEnabled(string target)
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunPath))
+            {
+                string value = k == null ? null : k.GetValue("KeepToolbox") as string;
+                return value != null && value.EndsWith("\"" + Path.Combine(target, "启动.vbs") + "\"",
+                                                      StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        private static void SetRunEntry(string target, bool enabled)
         {
             string wscript = Path.Combine(Environment.SystemDirectory, "wscript.exe");
             string vbs = Path.Combine(target, "启动.vbs");
-            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(
-                       @"Software\Microsoft\Windows\CurrentVersion\Run"))
+            if (!enabled && !AutoStartEnabled(target)) return;
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunPath))
             {
-                k.SetValue("KeepToolbox", "\"" + wscript + "\" \"" + vbs + "\"",
-                           RegistryValueKind.String);
+                if (!enabled) k.DeleteValue("KeepToolbox", false);
+                else k.SetValue("KeepToolbox", "\"" + wscript + "\" //B //Nologo \"" + vbs + "\"",
+                                RegistryValueKind.String);
             }
         }
 
@@ -411,7 +466,7 @@ namespace KeepToolboxSetup
             Controls.Add(title);
 
             Label sub = new Label();
-            sub.Text = "v" + Program.AppVersion + "  ·  纯本地运行，token 只存在你电脑上，不会上传";
+            sub.Text = "v" + Program.AppVersion + "  ·  本机运行，仅向 Keep 发送同步请求";
             sub.ForeColor = Color.FromArgb(110, 118, 132);
             sub.AutoSize = true;
             sub.Location = new Point(26, 58);
@@ -480,7 +535,7 @@ namespace KeepToolboxSetup
 
             chkStartup = new CheckBox();
             chkStartup.Text = "开机自动启动（登录后自动在后台运行，浏览器随时能打开）";
-            chkStartup.Checked = true;
+            chkStartup.Checked = Program.AutoStartEnabled(Program.TargetDir);
             chkStartup.AutoSize = true;
             chkStartup.Location = new Point(26, 190);
             Controls.Add(chkStartup);
@@ -556,7 +611,7 @@ namespace KeepToolboxSetup
             }
             finally
             {
-                try { if (Directory.Exists(probe)) Directory.Delete(probe, true); } catch { }
+                try { if (Directory.Exists(probe)) Directory.Delete(probe, false); } catch { }
             }
         }
 
@@ -567,7 +622,7 @@ namespace KeepToolboxSetup
             if (picked.Length == 0) picked = Program.TargetDir;
             try
             {
-                picked = Path.GetFullPath(picked);
+                picked = Program.ValidateTarget(picked);
             }
             catch (Exception ex)
             {
@@ -648,6 +703,9 @@ namespace KeepToolboxSetup
                                 MessageBoxButtons.OK, MessageBoxIcon.Error);
                 go.Enabled = true;
                 cancel.Enabled = true;
+                chkDesktop.Enabled = true;
+                chkRun.Enabled = true;
+                chkStartup.Enabled = true;
                 pathBox.Enabled = true;
                 bar.Visible = false;
             }

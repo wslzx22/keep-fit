@@ -21,7 +21,11 @@ export function tokenInfo(token) {
 }
 
 export function looksLikeToken(value) {
-  return typeof value === 'string' && value.startsWith('eyJ') && value.length > 200;
+  return typeof value === 'string' && /^eyJ[\w.-]+$/.test(value);
+}
+
+export function cleanToken(value) {
+  return String(value ?? '').trim().replace(/^Authorization\s*:\s*/i, '').replace(/^Bearer\s+/i, '');
 }
 
 async function readAll() {
@@ -54,7 +58,7 @@ export async function listAccounts() {
 }
 
 export async function saveAccount({ name, token }) {
-  if (!looksLikeToken(token)) throw new Error('这不像一个 Keep token（应以 eyJ 开头且足够长）');
+  if (!looksLikeToken(token)) throw new Error('请填写以 eyJ 开头的 Keep token');
   const info = tokenInfo(token);
   const items = await readAll();
   const uid = info._id || info.uid || '';
@@ -67,10 +71,11 @@ export async function saveAccount({ name, token }) {
   return { ok: true, count: items.length, name: label, uid };
 }
 
-export async function deleteAccount(index) {
+export async function deleteAccount(index, expectedToken) {
   const items = await readAll();
   const i = Number(index);
   if (!Number.isInteger(i) || i < 0 || i >= items.length) throw new Error('账号序号无效');
+  if (!expectedToken || cleanToken(items[i].token) !== expectedToken) throw new Error('账号列表已变化，请刷新后重新选择。');
   const [removed] = items.splice(i, 1);
   await writeAll(items);
   return { ok: true, removed: removed && removed.name, count: items.length };
@@ -88,7 +93,7 @@ export async function readSavedToken() {
       const text = await readFile(file, 'utf8');
       const token = text
         .split(/\r?\n/)
-        .map((line) => line.trim())
+        .map(cleanToken)
         .find(looksLikeToken);
       if (token) return token;
     } catch {

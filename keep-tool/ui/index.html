@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="/keep.ico">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Keep 工具箱</title>
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/profile-editor.css">
+</head>
+<body>
+<svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3M12 16V3m-5 5 5-5 5 5"/></symbol>
+  <symbol id="clone" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M16 5a2 2 0 00-2-2H5a2 2 0 00-2 2v9a2 2 0 002 2"/></symbol>
+  <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 016-6h4a6 6 0 016 6v1"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h3m4 0h11M3 17h11m4 0h3"/><circle cx="8" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></symbol>
+  <symbol id="route" viewBox="0 0 24 24"><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><path d="M7 19h9a3.5 3.5 0 000-7H8a3.5 3.5 0 010-7h9"/></symbol>
+  <symbol id="history" viewBox="0 0 24 24"><path d="M3 4v5h5M3 9a9 9 0 119 12 9 9 0 01-8-5m8-9v5l3 2"/></symbol>
+</svg>
+<header><div class="wrap topbar">
+  <h1><span class="logo"><svg><use href="#pulse"/></svg></span>Keep 工具箱 <small>v__APP_VERSION__</small></h1>
+  <nav>
+    <button class="ghost" onclick="openVideo()" title="复制教学视频的抖音号">视频教程</button>
+  </nav>
+</div></header>
+<div class="wrap">
+  <div id="studioWrap" class="card hidden">
+    <div class="heading"><h2>路线工坊</h2><button class="ghost" onclick="closeStudio()">收起工坊</button></div>
+    <iframe id="studioFrame" title="路线工坊" src="about:blank" allow="geolocation"></iframe>
+  </div>
+  <div class="layout">
+    <main>
+      <section class="card source">
+        <div class="tabs">
+          <button class="tab on" data-tab="fit" onclick="tab('fit')"><svg><use href="#upload"/></svg>从 FIT 导入</button>
+          <button class="tab" data-tab="clone" onclick="tab('clone')"><svg><use href="#clone"/></svg>克隆记录</button>
+        </div>
+        <div id="pane-fit" class="pane">
+          <label class="drop" id="drop">
+            <span class="file-icon"><svg><use href="#upload"/></svg></span>
+            <span class="file-info"><b id="fileTitle">拖入 FIT 文件，或点击选择</b>
+            <span id="fileHint">在本机解析运动数据，生成可编辑草稿</span></span>
+            <span class="choose">选择文件</span>
+            <input id="file" type="file" accept=".fit,.FIT" aria-label="选择 FIT 文件">
+          </label>
+          <div id="summary"></div>
+          <details>
+            <summary>需要地图轨迹？通过模拟器导入原文件</summary>
+            <p class="hint">Keep 会解析原始 FIT 并生成地图，不包含下方的草稿修改。请先在模拟器里登录相同账号。自动导入约需 1–2 分钟，期间请勿操作模拟器。</p>
+            <div class="row"><button onclick="importViaPhone()">准备导入</button><button onclick="importFinish()">确认导入结果</button></div>
+            <label class="check"><input id="impManual" type="checkbox">仅推送文件，由我在手机端选择</label>
+            <div id="importOut" class="hint" role="status"></div>
+          </details>
+        </div>
+        <div id="pane-clone" class="pane hidden">
+          <div class="row">
+            <button class="primary" onclick="loadRecordsList()">拉取我的记录</button>
+            <input class="grow" type="text" id="c_logId" placeholder="或粘贴源记录 ID" aria-label="源记录 ID">
+            <button onclick="cloneRead()">读取原记录</button>
+          </div>
+          <div id="c_list" role="status"></div>
+          <p class="hint">选择记录即可读入源数据，已有地图将随记录保留。相同开始时间可能被拒绝或产生副本。</p>
+          <div class="row"><label>开始时间<input id="f_date" type="date"></label><label>本地时间<input id="f_time" type="time" step="1"></label>
+            <button class="ghost" onclick="setFormFromSource()">原时间</button>
+            <button class="ghost" onclick="shiftForm(-60)">−1 分钟</button>
+            <button class="ghost" onclick="shiftForm(60)">+1 分钟</button>
+            <button class="ghost" onclick="setFormNow()">现在</button>
+          </div>
+          <details><summary>运动样本库</summary>
+            <div class="row"><select id="s_pick" class="grow" aria-label="运动样本"></select><button onclick="sampleApply()">套用样本</button></div>
+            <p id="s_info" class="hint"></p>
+            <label class="check"><input id="s_advance" type="checkbox">成功后把下次开始时间设为本次结束后 10 分钟</label>
+          </details>
+        </div>
+      </section>
+      <section class="card">
+        <div class="heading"><h2><svg><use href="#sliders"/></svg>运动数据</h2>
+          <div class="row compact">
+            <select id="presetSel" aria-label="套用预设" onchange="applyPreset()"></select>
+            <button class="ghost" onclick="savePreset()">存为预设</button>
+            <button class="ghost" id="presetDelete" onclick="deletePreset()" hidden>删除</button>
+          </div>
+        </div>
+        <div id="fields"></div>
+        <div class="divider"></div>
+        <div class="heading"><h2><svg><use href="#pulse"/></svg>曲线编辑</h2><button class="ghost" onclick="resetFields()">恢复源数据</button></div>
+        <div id="fitChart" class="graph"></div>
+        <div id="cloneChart" class="graph hidden"></div>
+        <p class="hint caveat">海拔与运动负载可写入草稿，Keep 是否展示取决于服务端。修改曲线不会更改地图路线。</p>
+      </section>
+      <section class="card">
+        <div class="heading">
+          <h2>写入草稿</h2>
+          <div class="row compact">
+            <button id="apply" onclick="preview()">更新预览</button>
+            <button class="primary" id="btnWrite" onclick="writeRecord()">写入 Keep</button>
+          </div>
+        </div>
+        <p class="hint" id="draftInfo">先选择一个 FIT 文件。</p>
+        <details id="advanced"><summary>查看或编辑草稿 JSON</summary>
+          <textarea id="payload" spellcheck="false" rows="10" aria-label="草稿 JSON" placeholder="先导入 FIT 或读取一条记录"></textarea>
+          <div class="row"><button class="ghost" onclick="copyPayload()">复制 JSON</button></div>
+        </details>
+      </section>
+    </main>
+    <aside>
+      <section class="card account">
+        <div class="heading"><h2><svg><use href="#user"/></svg>Keep 账号</h2><button class="ghost" onclick="verify()">验证 token</button></div>
+        <select id="accSel" onchange="pickAccount(this.value)" aria-label="选择已保存的账号"><option value="">已存账号</option></select>
+        <input id="token" type="password" autocomplete="off" value="__SAVED_TOKEN__" placeholder="粘贴 Token 或 Authorization" aria-label="Keep Token">
+        <div class="row"><button class="tint" onclick="fetchToken()">从模拟器获取</button><button onclick="saveAccount()">保存账号</button><button class="ghost" onclick="deleteAccount()">删除</button></div>
+        <label class="check"><input id="remember" type="checkbox" checked>在本机浏览器记住 Token</label>
+        <div id="tokenState" class="hint" role="status"></div>
+      </section>
+      <section class="card studio">
+        <svg class="contours" viewBox="0 0 180 150" aria-hidden="true"></svg>
+        <h2><svg><use href="#route"/></svg>路线工坊</h2>
+        <p>在地图上画路线，导出 FIT 文件</p>
+        <div class="row"><button class="primary" onclick="openStudio()">打开工坊 ↗</button><button class="ghost" onclick="inlineStudio()">页内打开</button></div>
+        <div id="studioState" class="hint"></div>
+      </section>
+      <section class="card results">
+        <div class="heading"><h2><svg><use href="#history"/></svg>操作结果</h2><button class="ghost" onclick="queryRecords()">查询记录</button></div>
+        <pre id="log" role="status">等待导入或选择运动记录</pre>
+        <button id="review" class="tint" onclick="checkUploaded()" hidden>核对上次写入的数据</button>
+      </section>
+      <section class="settings">
+        <label class="check"><input id="autostart" type="checkbox" disabled onchange="setAutostart(this.checked)">开机自动启动<span id="autostartState"></span></label>
+      </section>
+    </aside>
+  </div>
+  <footer>本地运行 · 账号数据保存在本机，仅向 Keep 发送同步请求。请只迁移本人的真实运动记录，不得用于刷量、代跑、排名作弊或商业变现。非 Keep 官方产品，接口变化及账号风险由使用者承担。</footer>
+</div>
+<div id="toast" role="status"></div>
+<script src="/profile-editor.js"></script>
+<script src="/records.js"></script>
+<script src="/tools.js"></script>
+<script src="/app.js"></script>
+</body></html>

@@ -10,6 +10,8 @@
 // ours to synthesise, which is what `applyFields` does.
 
 import { gzipSync } from 'node:zlib';
+import { optionalMetric } from '../core/profile.js';
+import { applyProfile, extraFields } from './profile.js';
 
 const TZ = 'Asia/Shanghai';
 const CONSTANT_VERSION = '130.41';
@@ -39,17 +41,18 @@ export function buildClonePayload(model, shiftSec = 0) {
     averageSpeed: num(model.averageSpeed, 0),
     totalSteps: num(model.totalSteps, 0),
     averageStepFrequency: num(model.averageStepFrequency, 0),
-    timezone: TZ,
+    timezone: model.timezone || TZ,
     region: model.region ?? undefined,
     geoPoints: model.geoPoints || '',
     crossKmPoints: model.crossKmPoints ?? [],
+    ...extraFields(model),
     heartRate: model.heartRate ?? undefined,
     flags: Array.isArray(model.flags) ? model.flags : [],
     status: 20,
     constantVersion: model.constantVersion || CONSTANT_VERSION,
     feel: num(model.feel, -1),
-    skinId: '',
-    specialDistancePoints: [],
+    skinId: model.skinId || '',
+    specialDistancePoints: model.specialDistancePoints || [],
     hasSurpriseEvent: true,
     vendor: { source: 'keep', genre: 'App', deviceModel: 'Keep' },
   };
@@ -63,13 +66,13 @@ export function buildClonePayload(model, shiftSec = 0) {
 export function synthHeartRate(avg, max, durationSec) {
   const mean = Math.max(60, Math.min(220, Math.round(num(avg, 150))));
   const peak = Math.max(mean + 1, Math.min(230, Math.round(num(max, mean + 15))));
-  const duration = Math.max(30, Math.round(num(durationSec, 600)));
+  const duration = Math.max(1, Math.round(num(durationSec, 600)));
   const step = Math.max(1, Math.round(duration / 115));
   const total = Math.max(2, Math.floor(duration / step));
 
   const points = [];
   for (let i = 0; i <= total; i += 1) {
-    const t = Math.min(duration, i * step);
+    const t = Math.round(duration * i / total);
     const frac = t / duration;
     let value;
     if (frac < 0.12) {
@@ -102,26 +105,27 @@ export function synthHeartRate(avg, max, durationSec) {
 }
 
 /** Per-kilometre splits, rebuilt from distance / duration / cadence. */
-export function synthCrossKmPoints({ distanceM, durationSec, cadence, hrAvg, region }) {
+export function synthCrossKmPoints({ distanceM, durationSec, cadence, hrAvg, region, parts }) {
   const km = Math.max(0, num(distanceM, 0)) / 1000;
   if (km <= 0) return [];
-  const laps = Math.max(1, Math.ceil(km));
+  const laps = parts || Math.max(1, Math.ceil(km));
+  if (laps > 10000) throw new RangeError('运动分段过多，请检查距离。');
   const pace = Math.round(num(durationSec, 0) / km); // seconds per km
   const startLat = num(region && (region.latitude ?? region.startLatitude), 0);
   const startLng = num(region && (region.longitude ?? region.startLongitude), 0);
-  const perKmSteps = Math.round(num(cadence, 0) * (pace / 60));
 
   const points = [];
   for (let i = 1; i <= laps; i += 1) {
-    const covered = Math.min(km, i);
+    const covered = parts ? km * i / laps : Math.min(km, i);
+    const elapsed = i === laps ? durationSec : Math.round(covered * durationSec / km * 10) / 10;
     points.push({
       kmNO: i,
       kmPace: pace,
-      timestamp: Math.round(covered * pace),
-      totalDistance: Math.round(covered * 1000),
-      totalDuration: Math.round(covered * pace),
-      totalSteps: perKmSteps * i,
-      averageHeartRate: Math.round(num(hrAvg, 150)),
+      timestamp: Math.round(elapsed * 1000),
+      totalDistance: i === laps ? distanceM : Math.round(covered * 10000) / 10,
+      totalDuration: elapsed,
+      totalSteps: Math.round(num(cadence, 0) * elapsed / 60),
+      averageHeartRate: Math.round(num(hrAvg, 0)),
       latitude: startLat,
       longitude: startLng,
     });
@@ -141,69 +145,49 @@ export function applyFields(draft, fields = {}) {
   const has = (key) => fields[key] !== undefined && fields[key] !== null && fields[key] !== '';
 
   if (has('duration')) {
-    const duration = Math.max(1, Math.round(num(fields.duration, out.duration)));
-    out.duration = duration;
-    out.endTime = out.startTime + duration * 1000;
+    out.duration = optionalMetric(fields.duration, '时长（秒）', 1, 604800, true);
   }
   if (has('startTime')) out.startTime = Math.round(num(fields.startTime, out.startTime));
   if (has('startTime') || has('duration')) out.endTime = out.startTime + out.duration * 1000;
 
-  if (has('distanceKm')) out.distance = Math.round(Math.max(0.01, num(fields.distanceKm, 0)) * 1000);
+  if (has('distanceKm')) out.distance = Math.round(optionalMetric(fields.distanceKm, '距离（公里）', 0.001, 10000) * 1e5) / 100;
 
   const km = out.distance / 1000;
-  if (km > 0 && out.duration > 0) {
+  const resized = draft.distance !== out.distance || draft.duration !== out.duration;
+  if (km > 0 && out.duration > 0 && resized) {
     out.averagePace = Math.round(out.duration / km);
     out.averageSpeed = Number((km / (out.duration / 3600)).toFixed(2));
   }
 
-  if (has('calorie')) out.calorie = Math.round(num(fields.calorie, out.calorie));
+  if (has('calorie')) out.calorie = optionalMetric(fields.calorie, '卡路里', 0, 999999, true);
 
   if (has('cadence')) {
-    out.averageStepFrequency = num(fields.cadence, out.averageStepFrequency);
+    out.averageStepFrequency = optionalMetric(fields.cadence, '步频', 1, 254);
     out.totalSteps = Math.round(out.averageStepFrequency * (out.duration / 60));
-  } else if (out.averageStepFrequency > 0) {
+  } else if (draft.duration !== out.duration && out.averageStepFrequency > 0) {
     out.totalSteps = Math.round(out.averageStepFrequency * (out.duration / 60));
   }
 
-  if (has('hrAvg') || has('hrMax')) {
+  if (!fields.profile?.hr && (has('hrAvg') || has('hrMax'))) {
     const avg = has('hrAvg') ? num(fields.hrAvg, 150) : num(out.heartRate && out.heartRate.averageHeartRate, 150);
     const max = has('hrMax') ? num(fields.hrMax, avg + 15) : num(out.heartRate && out.heartRate.maxHeartRate, avg + 15);
     out.heartRate = synthHeartRate(avg, max, out.duration);
   }
 
-  if (has('laps')) {
-    const laps = Math.round(num(fields.laps, 0));
-    if (laps > 0) {
-      // Asking for more laps than kilometres still works: keep the total and
-      // split it evenly, which is what a user expects from "分段".
-      const pace = out.duration / (out.distance / 1000);
-      const perLapSeconds = Math.round(out.duration / laps);
-      const perLapMeters = Math.round(out.distance / laps);
-      out.crossKmPoints = Array.from({ length: laps }, (_, i) => ({
-        kmNO: i + 1,
-        kmPace: Math.round(pace),
-        timestamp: perLapSeconds * (i + 1),
-        totalDistance: perLapMeters * (i + 1),
-        totalDuration: perLapSeconds * (i + 1),
-        totalSteps: Math.round((out.averageStepFrequency || 0) * ((perLapSeconds * (i + 1)) / 60)),
-        averageHeartRate: Math.round(num(out.heartRate && out.heartRate.averageHeartRate, 150)),
-        latitude: num(out.region && (out.region.latitude ?? out.region.startLatitude), 0),
-        longitude: num(out.region && (out.region.longitude ?? out.region.startLongitude), 0),
-      }));
-    }
-  } else if (km > 0 && Array.isArray(out.crossKmPoints) && out.crossKmPoints.length) {
-    // Keep splits consistent with a changed distance/duration.
+  const parts = optionalMetric(fields.laps, '分段', 1, 50, true);
+  if (km > 0 && (parts || resized || out.averageStepFrequency !== draft.averageStepFrequency ||
+      (!out.crossKmPoints?.length && (fields.profile?.hr || fields.profile?.alt)))) {
     out.crossKmPoints = synthCrossKmPoints({
       distanceM: out.distance,
       durationSec: out.duration,
       cadence: out.averageStepFrequency,
-      hrAvg: num(out.heartRate && out.heartRate.averageHeartRate, 150),
+      hrAvg: out.heartRate?.averageHeartRate,
       region: out.region,
+      parts,
     });
   }
-
-  if (has('feel')) out.feel = Math.round(num(fields.feel, -1));
-
+  if (has('feel')) out.feel = optionalMetric(fields.feel, '感受', 1, 30, true);
+  applyProfile(out, draft, fields);
   return out;
 }
 
@@ -231,7 +215,7 @@ export function summarise(payload) {
     geoLen: (payload.geoPoints || '').length,
     vendor: payload.vendor,
     // 一句话版本，前端直接显示
-    line: `${when} · ${km.toFixed(2)} 公里 · ${payload.duration} 秒 · 配速 ${paceText} · 步频 ${payload.averageStepFrequency} · ${hr} · ${laps} 段 · ${payload.calorie} 千卡${(payload.geoPoints || '').length > 1000 ? ' · 带轨迹' : ' · 无轨迹'}`,
+    line: `${when} · ${km.toFixed(2)} 公里 · ${payload.duration} 秒 · 配速 ${paceText} · 步频 ${payload.averageStepFrequency} · ${hr} · ${laps} 段 · ${payload.calorie} 千卡${payload.geoPoints ? ' · 带轨迹' : ' · 无轨迹'}`,
   };
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "fit-route-studio",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Draw a route, simulate an activity, export a valid Garmin FIT file. Zero runtime dependencies.",
   "type": "module",
   "license": "MIT",

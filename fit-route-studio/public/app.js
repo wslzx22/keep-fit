@@ -3,6 +3,7 @@
 // module for distances / coordinate conversion, so browser and server agree.
 
 import { haversine, smoothRing, wgs84ToGcj02, gcj02ToWgs84 } from '/src/core/geo.js';
+import { MODES } from '/src/core/simulate.js';
 import { initKeep } from './keep.js';
 
 const $ = (id) => document.getElementById(id);
@@ -77,6 +78,7 @@ const MAX_ZOOM = 22;
 
 const PRESET_KEY = 'fit-route-studio.presets';
 const state = { route: [], source: 'amap_hybrid', editing: false };
+const routeProfile = new window.ProfileEditor($('routeProfile'), { duration: profileDuration, onChange: () => {} });
 const map = L.map('map', { zoomControl: true, preferCanvas: true, maxZoom: MAX_ZOOM }).setView([30.483, 114.305], 16);
 let tileLayer = null;
 let overlayLayer = null;
@@ -237,12 +239,33 @@ function redraw() {
 
 function updateDistance() {
   const autoClose = $('autoClose')?.checked ?? true;
-  let openDistance = 0;
-  for (let i = 1; i < state.route.length; i += 1) openDistance += haversine(state.route[i - 1], state.route[i]);
-  let total = openDistance;
-  if (autoClose && state.route.length > 1) total += haversine(state.route[state.route.length - 1], state.route[0]);
+  const smooth = autoClose && $('closeMode').value === 'smooth' && state.route.length >= 3;
+  const points = smooth ? smoothRing(state.route, 4) : state.route;
+  let total = 0;
+  for (let i = 1; i < points.length; i += 1) total += haversine(points[i - 1], points[i]);
+  if (autoClose && !smooth && points.length > 1) total += haversine(points.at(-1), points[0]);
   const label = total >= 1000 ? `${(total / 1000).toFixed(2)} km` : `${Math.round(total)} 米`;
   $('distance').textContent = `${label}（${autoClose ? '闭合后' : '未闭合'}） · ${state.route.length} 个点`;
+  state.lapMeters = total;
+  refreshTotals();
+}
+
+function profileDuration() {
+  const estimate = state.lapMeters * lapCount() / MODES[$('mode').value].speed;
+  return Math.max(1, Math.round(Number($('duration').value) || estimate || 1200));
+}
+
+function refreshTotals() {
+  const total = (state.lapMeters || 0) * lapCount();
+  $('lapTotal').textContent = total ? `${lapCount()} 圈共 ${(total / 1000).toFixed(2)} km` : '画好路线后显示总里程。';
+  for (const el of $('lapToggles').querySelectorAll('[data-km]')) {
+    el.textContent = total ? ` · ${(state.lapMeters * Number(el.dataset.km) / 1000).toFixed(2)} km` : '';
+  }
+  const t = profileDuration();
+  const text = `${Math.floor(t / 60)} 分 ${t % 60} 秒`;
+  $('durationHint').textContent = $('duration').value ? `总时长 ${text}` :
+    total ? `按当前路线估算为 ${text}。可直接输入实际秒数。` : '曲线暂按 20 分钟预览，画好路线后自动适配。';
+  routeProfile.refresh();
 }
 
 /* -------------------------- editing mode -------------------------- */
@@ -427,17 +450,15 @@ function renderLapToggles() {
   const box = $('lapToggles');
   const count = lapCount();
   box.innerHTML = '';
-  if (count < 2) {
-    box.innerHTML = '<span class="hint">只有 1 圈，没有圈间偏移可设。</span>';
-    return;
-  }
+  if (count < 2) box.innerHTML = '<span class="hint">只有 1 圈，没有圈间偏移可设。</span>';
   for (let lap = 1; lap < count; lap += 1) {
     const label = document.createElement('label');
     label.className = 'lap-toggle';
-    label.innerHTML = `<input type="checkbox" data-lap="${lap}" checked><span>第 ${lap + 1} 圈</span>`;
+    label.innerHTML = `<input type="checkbox" data-lap="${lap}" checked><span>第 ${lap + 1} 圈<span data-km="${lap + 1}"></span></span>`;
     box.append(label);
   }
   applyJitterMode();
+  refreshTotals();
 }
 
 function applyJitterMode() {
@@ -466,6 +487,8 @@ function lapOffsets() {
 $('jitterMode').addEventListener('change', applyJitterMode);
 $('loopCount').addEventListener('input', renderLapToggles);
 $('loopCount').addEventListener('change', renderLapToggles);
+$('duration').addEventListener('input', refreshTotals);
+$('mode').addEventListener('change', refreshTotals);
 
 $('source').addEventListener('change', (event) => applySource(event.target.value));
 map.on('zoomend', updateZoomHint);
@@ -494,6 +517,7 @@ $('gpx').addEventListener('change', async (event) => {
     if (points.length < 2) throw new Error('GPX 中没有找到轨迹点');
     state.route = points;
     redraw();
+    map.fitBounds(points.map(toDisplay), { padding: [16, 16] });
     setStatus(`已导入 ${points.length} 个轨迹点`, 'ok');
   } catch (error) {
     setStatus(error.message, 'error');
@@ -559,6 +583,17 @@ $('presetSelect').addEventListener('change', (event) => {
   if (preset.loopCount != null) $('loopCount').value = preset.loopCount;
   if (preset.hrRest != null) $('hrRest').value = preset.hrRest;
   if (preset.mode) $('mode').value = preset.mode;
+  if (preset.jitterMode) $('jitterMode').value = preset.jitterMode;
+  if (preset.jitterMeters != null) $('jitter').value = preset.jitterMeters;
+  $('duration').value = preset.duration ?? '';
+  $('feel').value = preset.feel ?? '';
+  $('trainingLoad').value = preset.trainingLoad ?? '';
+  renderLapToggles();
+  for (const input of $('lapToggles').querySelectorAll('input')) {
+    input.checked = preset.lapOffsets?.[input.dataset.lap] ?? true;
+  }
+  routeProfile.restore(preset.profile || {});
+  syncFileName(false);
   setStatus(`已套用预设「${name}」`, 'ok');
 });
 
@@ -569,7 +604,21 @@ $('presetSave').addEventListener('click', () => {
     return;
   }
   const presets = loadPresets();
+  let profile;
+  try {
+    profile = routeProfile.value();
+  } catch (error) {
+    setStatus(error.message, 'error');
+    return;
+  }
   presets[name] = {
+    profile,
+    duration: $('duration').value,
+    feel: $('feel').value,
+    trainingLoad: $('trainingLoad').value,
+    jitterMode: $('jitterMode').value,
+    jitterMeters: Number($('jitter').value),
+    lapOffsets: lapOffsets(),
     hrRest: Number($('hrRest').value),
     hrMax: Number($('hrMax').value),
     weight: Number($('weight').value),
@@ -636,11 +685,18 @@ $('generate').addEventListener('click', async () => {
     return;
   }
   const button = $('generate');
+  for (const input of $('tab-draw').querySelectorAll('input[type="number"]')) {
+    if (!input.reportValidity()) return;
+  }
   button.disabled = true;
   setStatus('正在生成…');
   try {
     const payload = {
       route: state.route.map((p) => [p.lat, p.lng]),
+      duration: profileDuration(),
+      profile: routeProfile.value(),
+      feel: $('feel').value,
+      trainingLoad: $('trainingLoad').value,
       mode: $('mode').value,
       hrRest: Number($('hrRest').value),
       hrMax: Number($('hrMax').value),

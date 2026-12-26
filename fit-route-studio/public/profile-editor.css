@@ -1,0 +1,50 @@
+.pe {
+  --pe-muted:var(--muted,#617184); --pe-line:var(--line,#dfe5ea);
+  --pe-fill:var(--field,#f5f7fa); --pe-base:var(--panel,white);
+  --hr:#dc405e; --alt:#148a80; --pe-color:var(--hr);
+  container-type:inline-size; min-width:0; font-size:13px; font-variant-numeric:tabular-nums;
+}
+.pe[data-channel=alt] {--pe-color:var(--alt)}
+.pe .pe-head,.pe .pe-switch,.pe .pe-presets,.pe .pe-controls { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.pe .pe-head {justify-content:space-between}
+.pe .pe-switch {padding:3px; gap:0; border-radius:10px; background:var(--pe-fill)}
+.pe .pe-head button,.pe .pe-presets button,.pe .pe-controls button {
+  border:1px solid transparent; font:inherit; font-size:12px; font-weight:500; line-height:18px;
+  padding:5px 11px; min-height:0; color:inherit; background:transparent; border-radius:7px; width:auto; margin:0;
+}
+.pe .pe-head button{display:flex; align-items:center; gap:7px; font-size:14px; padding:6px 15px}
+.pe .pe-head button::before{content:"";background:var(--hr);width:7px;height:7px;border-radius:99px}
+.pe .pe-head button[data-channel=alt]::before{background:var(--alt)}
+.pe .pe-head button.active{background:var(--pe-base); box-shadow:0 1px 4px #0002}
+.pe .pe-head button.modified::after{content:'✓';color:var(--alt); font-size:11px}
+.pe .pe-status,.pe .pe-note{font-size:12px; color:var(--pe-muted)}
+.pe .pe-note{margin:9px 0 0; line-height:1.65}
+.pe .pe-presets{margin:15px 0 18px; gap:6px}
+.pe .pe-presets button,.pe .pe-controls button{border-color:var(--pe-line)}
+.pe .pe-presets .pe-reset{margin-left:auto}
+.pe .pe-presets button.active,.pe button:hover:enabled{ color:var(--pe-color); border-color:var(--pe-color) }
+.pe button:disabled{opacity:.45}
+.pe .pe-plot{display:flex; height:145px; gap:12px; color:var(--pe-muted); font-size:11px; user-select:none; margin:0 10px 36px 0}
+.pe .pe-plot.editing{touch-action:none; cursor:crosshair}
+.pe .pe-axis{display:flex;flex-direction:column;justify-content:space-between; text-align:right; min-width:28px; margin:-8px 0}
+.pe .pe-area{flex:1; position:relative; border-bottom:1px solid var(--pe-line);
+ background:linear-gradient(to bottom,var(--pe-line) 1px,transparent 1px) 0 0 / 100% 25%}
+.pe .pe-area svg{width:100%; height:100%; display:block; color:var(--pe-color); overflow:visible}
+.pe .pe-point{position:absolute; border:2px solid var(--pe-color); width:11px; height:11px; border-radius:50%; background:var(--pe-base); transform:translate(-50%,-50%); cursor:grab; touch-action:none}
+.pe .pe-point:after{content:""; position:absolute; inset:-6px}
+.pe .pe-point.chosen{background:var(--pe-color); outline:4px solid color-mix(in srgb,var(--pe-color) 22%, transparent)}
+.pe .pe-times{display:flex; justify-content:space-between; margin-top:6px}
+.pe .pe-controls{align-items:end;gap:9px; white-space:pre-wrap}
+.pe .pe-controls label{display:block;margin:0; font-size:11px; color:var(--pe-muted);width:auto}
+.pe .pe-controls select,.pe .pe-controls input,.pe .pe-controls button{font-size:12px;height:34px; padding:4px 9px; min-width:0;box-sizing:border-box}
+.pe .pe-controls input{display:block; width:90px; margin-top:4px; color:var(--text,inherit)}
+.pe .pe-controls select{width:auto; max-width:100%; flex:1 0 124px}
+@container (max-width:440px){
+  .pe .pe-plot{height:110px}
+  .pe .pe-head button,.pe .pe-presets button{padding:4px 7px;font-size:12px}
+  .pe .pe-controls select{flex-basis:100%}
+  .pe .pe-controls label{flex:1}
+  .pe .pe-controls input{width:100%;min-width:65px}
+  .pe .pe-presets,.pe .pe-controls{gap:4px}
+  .pe .pe-times span:nth-child(even){display:none}
+}

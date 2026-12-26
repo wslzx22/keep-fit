@@ -6,16 +6,14 @@
 <title>Fit Route Studio · 轨迹工坊</title>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="profile-editor.css">
 </head>
 <body>
 <div id="app">
   <aside id="panel">
     <header>
-      <h1>Fit Route Studio</h1>
-      <p class="sub">轨迹工坊 v0.2 · 本地生成标准 FIT 文件</p>
-      <p class="studio-video">🎬 教学视频：抖音号 <b id="dyId">93391271128</b>
-        <button type="button" id="copyDy" class="linklike">复制抖音号</button>
-      </p>
+      <h1>路线工坊 <small>FIT Route Studio</small></h1>
+      <p class="sub">绘制路线，调整运动曲线，在本机导出 FIT。</p>
       <nav id="tabs" class="tabs">
         <button type="button" class="tab active" data-tab="draw">绘制</button>
         <button type="button" class="tab" data-tab="keep">Keep 同步</button>
@@ -25,15 +23,10 @@
     <!-- ── 绘制 ───────────────────────────────────────────── -->
     <div id="tab-draw" class="tab-pane">
       <section>
-        <h2>定位</h2>
-        <button type="button" id="locate" class="primary">获取当前定位</button>
-        <p class="hint" id="locStatus">点一下把地图移到你所在的位置；定位不准时多试一次（浏览器会继续校准）。</p>
-      </section>
-
-      <section>
-        <h2>地图源</h2>
-        <label>底图
-          <select id="source">
+        <h2>地图</h2>
+        <div class="row">
+          <button type="button" id="locate">定位到我</button>
+          <select id="source" aria-label="底图">
             <option value="amap_hybrid" selected>高德卫星 + 路网（原生 18 级）</option>
             <option value="amap">高德路网（原生 18 级）</option>
             <option value="amap_sat">高德卫星（原生 18 级）</option>
@@ -41,7 +34,8 @@
             <option value="esri">Esri 街道（国内常无标注）</option>
             <option value="osm">OpenStreetMap（可能连不上）</option>
           </select>
-        </label>
+        </div>
+        <p class="hint" id="locStatus"></p>
         <p class="hint" id="gcjHint">当前图源使用 GCJ-02 坐标，点击地图时会自动纠偏为 WGS-84 再记录。</p>
         <p class="hint" id="zoomHint" hidden></p>
         <p class="hint" id="tileHint" hidden></p>
@@ -49,14 +43,11 @@
 
       <section>
         <h2>路线</h2>
-        <p class="hint">在地图上依次点击添加路线点；勾着「自动成环」时首尾会连成一个闭合的圈，整圈长度按闭合后算。</p>
-        <div class="row">
+        <div class="row wrap">
+          <button type="button" id="editToggle" class="primary small">开始编辑</button>
           <button type="button" id="undo">撤销一点</button>
           <button type="button" id="clear">清空</button>
-          <button type="button" id="gpx">导入 GPX</button>
-        </div>
-        <div class="row">
-          <button type="button" id="editToggle" class="primary small">开始编辑</button>
+          <label class="file-btn">导入 GPX<input type="file" id="gpx" accept=".gpx"></label>
         </div>
         <p class="hint" id="editHint">「开始编辑」后地图锁定，点地图即可打点；缩放用左上角 +/-，按住 Shift 拖动可临时平移。</p>
         <div class="row">
@@ -85,8 +76,19 @@
           <label>静息心率<input id="hrRest" type="number" value="60" min="30" max="120"></label>
           <label>最大心率<input id="hrMax" type="number" value="180" min="100" max="230"></label>
         </div>
-        <label>体重（kg）<input id="weight" type="number" value="70" min="25" max="250"></label>
-        <label>圈数<input id="loopCount" type="number" value="1" min="1" max="50"></label>
+        <div class="grid2">
+          <label>体重（kg）<input id="weight" type="number" value="70" min="25" max="250"></label>
+          <label>圈数<input id="loopCount" type="number" value="1" min="1" max="50"></label>
+        </div>
+        <p class="hint lap-total" id="lapTotal"></p>
+        <div class="grid2">
+          <label>感受（1–30）<input id="feel" type="number" min="1" max="30" placeholder="选填"></label>
+          <label>运动负载<input id="trainingLoad" type="number" min="0" max="32767" step="any" placeholder="选填"></label>
+        </div>
+        <label>运动时长（秒）<input id="duration" type="number" min="1" max="604800" placeholder="按路线和运动类型估算"></label>
+        <p class="hint" id="durationHint"></p>
+        <div id="routeProfile"></div>
+        <p class="hint">自定义心率优先于静息和最大心率。感受按主观用力程度换算为 FIT 的 RPE，运动负载写入 training_load_peak。</p>
       </section>
 
       <section>
@@ -115,14 +117,14 @@
           <input id="presetName" type="text" placeholder="预设名称，如 晨跑">
           <button type="button" id="presetSave" class="primary small">保存当前</button>
         </div>
-        <p class="hint">保存最大心率、体重、圈数、运动类型与偏移设置；切换预设即可一键套用。</p>
+        <p class="hint">保存运动参数、偏移设置与曲线。换路线后，曲线会按新时长缩放。</p>
       </section>
 
       <section>
         <h2>导出</h2>
         <label>开始时间<input id="startTime" type="datetime-local" step="1"></label>
         <label>文件名<input id="fileName" type="text" maxlength="60" placeholder="留空 = 按开始时间自动命名" autocomplete="off"></label>
-        <label>导出份数<input id="count" type="number" value="1" min="1" max="20"></label>
+        <label>导出份数<input id="count" type="number" value="1" min="1" max="10"></label>
         <button type="button" id="generate" class="primary">生成 FIT</button>
         <p class="status" id="status"></p>
       </section>
@@ -150,7 +152,7 @@
 
       <section>
         <h2>写入 Keep</h2>
-        <p class="hint">三条路都调同一个写入接口（POST /pd/v5/sportlog），来源显示为 Keep App。</p>
+        <p class="hint">选一条记录读取原始曲线。修改后先查看草稿，再决定是否写入。</p>
         <div class="row">
           <button type="button" id="kPull" class="small">拉取我的记录</button>
         </div>
@@ -159,9 +161,9 @@
         <div class="grid3">
           <label>开始时间<input id="kDate" type="date"></label>
           <label>时刻<input id="kTime" type="time" step="1"></label>
-          <label>时长（秒）<input id="kDur" type="number" min="60"></label>
+          <label>时长（秒）<input id="kDur" type="number" min="1" max="604800"></label>
         </div>
-        <div class="row">
+        <div class="row wrap">
           <button type="button" class="small" data-shift="-86400">-1 天</button>
           <button type="button" class="small" data-shift="-3600">-1 时</button>
           <button type="button" class="small" data-shift="-60">-1 分</button>
@@ -181,20 +183,23 @@
           <label>最大心率<input id="kHrMax" type="number" min="80" max="230"></label>
           <label>分段 / 圈数<input id="kLaps" type="number" min="1" max="50" placeholder="自动"></label>
         </div>
-        <label>感受（1-10）<input id="kFeel" type="number" min="1" max="10"></label>
-
-        <label>FIT 文件（手机端导入用）<input id="kFit" type="file" accept=".fit,.FIT"></label>
+        <div class="grid2">
+          <label>感受（1–30）<input id="kFeel" type="number" min="1" max="30" placeholder="保留原值"></label>
+          <label>运动负载<input id="kLoad" type="number" min="0" max="32767" step="any" placeholder="保留原值"></label>
+        </div>
+        <div id="keepProfile"></div>
+        <p class="hint">自定义曲线优先。海拔和负载在 Keep 中的显示取决于服务端支持。</p>
+        <p class="status" id="kWriteMsg" role="status"></p>
         <div class="row">
           <button type="button" id="kPreview" class="small">读入草稿</button>
           <button type="button" id="kWrite" class="primary small">克隆写入</button>
         </div>
-        <p class="hint">轨迹字段 geoPoints 是 Keep 自己的加密二进制，只能从已有带轨迹的记录复制；所以「克隆写入」必须先选中一条带轨迹的记录。</p>
-        <p class="status" id="kWriteMsg"></p>
-        <label>写入草稿（可编辑）<textarea id="kDraft" rows="10" spellcheck="false"></textarea></label>
+        <details><summary>查看写入草稿</summary><textarea aria-label="写入草稿" id="kDraft" rows="10" spellcheck="false" readonly></textarea></details>
       </section>
 
       <section>
         <h2>手机端导入（出地图）</h2>
+        <label>选择 FIT 文件<input id="kFit" type="file" accept=".fit,.FIT"></label>
         <p class="hint">先在 App 里让 Keep 自己算轨迹：把 FIT 推进模拟器 → 打开「运动数据导入」→ 你点一下文件 → 回这里确认。</p>
         <div class="row">
           <button type="button" id="kImportPrep">① 推进手机并打开选择器</button>
@@ -207,7 +212,9 @@
     </div>
 
     <footer class="studio-foot">
-      <p class="studio-video">🎬 教学视频：抖音号 <b>93391271128</b></p>
+      <p class="studio-video">教学视频 · 抖音 <b id="dyId">93391271128</b>
+        <button type="button" id="copyDy" class="linklike">复制抖音号</button>
+      </p>
       <p class="studio-notice">
         <b>免责声明：</b>本工具仅用于把自己真实产生的运动文件迁移到本人账号；不得用于刷量、代跑、排名或任何形式的商业变现（含付费代做）；使用者自负账号风险。
       </p>
@@ -220,6 +227,7 @@
 </div>
 
 <script src="vendor/leaflet/leaflet.js"></script>
+<script src="profile-editor.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

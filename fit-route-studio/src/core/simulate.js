@@ -3,6 +3,7 @@
 // heart rate, cadence, altitude).
 
 import { closeLoop, densify, distance, offsetPoint, smoothRing } from './geo.js';
+import { optionalMetric, validateProfile, valueAt } from './profile.js';
 
 export const MODES = {
   run: { label: '跑步', sport: 1, speed: 2.78, cadence: 172, hrFactor: 0.62, kcalPerKgKm: 1.0 },
@@ -46,12 +47,16 @@ function summarise(records, weight, kcalPerKgKm) {
   const timerTime = last.timestamp - first.timestamp;
   let ascent = 0;
   let descent = 0;
+  let heartIntegral = 0;
   for (let i = 1; i < records.length; i += 1) {
+    const dt = records[i].timestamp - records[i - 1].timestamp;
+    heartIntegral += dt * (records[i].heartRate + records[i - 1].heartRate) / 2;
     const delta = records[i].altitude - records[i - 1].altitude;
     if (delta > 0) ascent += delta;
     else descent -= delta;
   }
   const avg = (key) => records.reduce((s, r) => s + r[key], 0) / records.length;
+  const max = (key) => records.reduce((value, record) => Math.max(value, record[key]), -Infinity);
   return {
     startTime: first.timestamp,
     endTime: last.timestamp,
@@ -60,11 +65,11 @@ function summarise(records, weight, kcalPerKgKm) {
     distance: distanceM,
     calories: Math.round(weight * kcalPerKgKm * (distanceM / 1000)),
     avgSpeed: timerTime > 0 ? distanceM / timerTime : 0,
-    maxSpeed: Math.max(...records.map((r) => r.speed)),
-    avgHeartRate: Math.round(avg('heartRate')),
-    maxHeartRate: Math.max(...records.map((r) => r.heartRate)),
+    maxSpeed: max('speed'),
+    avgHeartRate: Math.round(timerTime > 0 ? heartIntegral / timerTime : avg('heartRate')),
+    maxHeartRate: max('heartRate'),
     avgCadence: Math.round(avg('cadence')),
-    maxCadence: Math.max(...records.map((r) => r.cadence)),
+    maxCadence: max('cadence'),
     ascent: Math.round(ascent),
     descent: Math.round(descent),
     startLat: first.lat,
@@ -72,6 +77,40 @@ function summarise(records, weight, kcalPerKgKm) {
     endLat: last.lat,
     endLng: last.lng,
   };
+}
+
+// Keep the drawn route intact and insert missing control times between GPS
+// records. A sharp peak must survive even when two GPS samples straddle it.
+function applyTimeline(records, duration, profile) {
+  const start = records[0].timestamp;
+  const scale = duration / (records.at(-1).timestamp - start);
+  const knots = [...new Set([...(profile.hr || []), ...(profile.alt || [])].map(([t]) => t))].sort((a, b) => a - b);
+  let next = 0;
+  const result = [];
+  function add(record, t) {
+    record.timestamp = start + t;
+    if (profile.hr) record.heartRate = Math.round(valueAt(profile.hr, t));
+    if (profile.alt) record.altitude = Math.round(valueAt(profile.alt, t) * 5) / 5;
+    result.push(record);
+  }
+  for (const record of records) {
+    const t = Math.round((record.timestamp - start) * scale);
+    record.speed /= scale;
+    while (next < knots.length && knots[next] < t) {
+      const mid = knots[next++];
+      const last = result.at(-1);
+      const prev = last.timestamp - start;
+      const fraction = (mid - prev) / (t - prev);
+      const sample = { ...record };
+      for (const key of ['lat', 'lng', 'distance', 'speed', 'heartRate', 'altitude']) {
+        sample[key] = last[key] + fraction * (record[key] - last[key]);
+      }
+      add(sample, mid);
+    }
+    if (knots[next] === t) next++;
+    add(record, t);
+  }
+  return result;
 }
 
 /**
@@ -104,7 +143,7 @@ export function simulate(options = {}) {
 
   const hrRest = clamp(Math.round(options.hrRest ?? 60), 30, 120);
   const hrMax = clamp(Math.round(options.hrMax ?? 180), 100, 230);
-  if (hrMax - hrRest < 20) throw new Error('hrMax must be at least 20 bpm above hrRest');
+  if (!options.profile?.hr && hrMax - hrRest < 20) throw new RangeError('最大心率至少要比静息心率高 20');
   const weight = clamp(Number(options.weight ?? 70), 25, 250);
   const loopCount = clamp(Math.round(options.loopCount ?? 1), 1, 50);
   const jitterMeters = clamp(Number(options.jitterMeters ?? 0), 0, 100);
@@ -147,10 +186,11 @@ export function simulate(options = {}) {
   else if (closeMode === 'smooth') baseLoop = smoothRing(route, 4);
   else baseLoop = densify(closeLoop(route), 4);
   const loopDistance = baseLoop.reduce((sum, p, i) => (i === 0 ? 0 : sum + distance(baseLoop[i - 1], p)), 0);
-  if (loopDistance < 20) throw new Error('route is too short: draw at least ~100 m');
+  if (loopDistance < 20) throw new RangeError('路线太短，请至少绘制 20 米。');
 
-  const records = [];
-  const laps = [];
+  const duration = optionalMetric(options.duration, '时长（秒）', 1, 604800, true);
+  const profile = validateProfile(options.profile, duration);
+  let records = [];
   let t = start;
   let totalDistance = 0;
   const expectedTotal = loopDistance * loopCount;
@@ -162,9 +202,7 @@ export function simulate(options = {}) {
     if (plan.metres > 0) {
       points = baseLoop.map((p) => offsetPoint(p, plan.metres, plan.bearing));
     }
-    const lapRecords = [];
-    const lapStartDistance = totalDistance;
-    let previous = null;
+    let previous = lap > 0 ? points[0] : null;
     const skipFirst = lap > 0;
     for (let i = skipFirst ? 1 : 0; i < points.length; i += 1) {
       const point = points[i];
@@ -198,17 +236,21 @@ export function simulate(options = {}) {
         lapIndex: lap,
       };
       records.push(record);
-      lapRecords.push(record);
       previous = point;
       pointIndex += 1;
     }
-    const lapSummary = summarise(lapRecords, weight, spec.kcalPerKgKm);
-    lapSummary.distance = totalDistance - lapStartDistance;
-    lapSummary.lapIndex = lap;
-    laps.push(lapSummary);
   }
 
+  if (duration != null) records = applyTimeline(records, duration, profile);
+  const byLap = Array.from({ length: loopCount }, () => []);
+  for (const record of records) byLap[record.lapIndex].push(record);
+  const laps = byLap.map((points, lapIndex) => {
+    if (lapIndex) points.unshift(byLap[lapIndex - 1].at(-1));
+    return { ...summarise(points, weight, spec.kcalPerKgKm), lapIndex };
+  });
   const session = summarise(records, weight, spec.kcalPerKgKm);
+  session.feel = optionalMetric(options.feel, '感受', 1, 30, true);
+  session.trainingLoad = optionalMetric(options.trainingLoad, '运动负载', 0, 32767);
   session.sport = spec.sport;
   session.numLaps = laps.length;
   session.firstLapIndex = 0;

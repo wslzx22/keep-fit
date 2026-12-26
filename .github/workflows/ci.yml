@@ -19,16 +19,24 @@ jobs:
         run: node --test
 
   toolbox:
-    name: 工具箱语法检查
+    name: 工具箱与 FIT 往返测试
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: 编译检查
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 检查语法和离线流程
         working-directory: keep-tool
-        run: python -m py_compile keep_tool.py keep_import.py
+        run: |
+          python -m pip install -r requirements.txt
+          python -m py_compile keep_tool.py keep_import.py workout.py records.py
+          python -m unittest discover -s tests
+          node --test tests/records.test.js
+          for file in ui/*.js records.js ../fit-route-studio/public/profile-editor.js; do node --check "$file"; done
 
   secret-scan:
     name: 拦截 token / JWT

@@ -7,16 +7,15 @@
 """
 import os
 import re
-import json
 import shutil
 import socket
 import subprocess
 import tempfile
 import time
-import urllib.request
 import xml.etree.ElementTree as ET
 
-KEEP_API = "https://api.gotokeep.com"
+from records import call_keep, read_records
+
 
 def _adb_candidates():
     """自动找 adb：环境变量 > 常见模拟器安装位置 > PATH。"""
@@ -507,7 +506,7 @@ def prepare(local_path, remote_name=None, open_picker=True):
         steps.append("Keep 已停在「运动数据同步」页")
         return True, "；".join(steps) + (
             "。接下来你自己在模拟器里点「运动数据文件导入 → 去上传 → 选择文件 → 侧栏「下载」→ 点 %s」，"
-            "然后回浏览器点「② 我已点好文件，去确认」。" % remote_name)
+            "然后回浏览器点「确认导入结果」。" % remote_name)
     open_import_page()
     steps.append("已打开 Keep 的「数据文件导入」页")
     try:
@@ -515,51 +514,33 @@ def prepare(local_path, remote_name=None, open_picker=True):
     except Exception as e:  # 选择器抢焦点、dump 抽风都可能失败
         return False, "；".join(steps) + (
             "。但没能自动点中文件（%s）。请在模拟器里手动点「选择文件 → 侧栏「下载」→ %s」，"
-            "再回浏览器点「②」。" % (e, remote_name))
+            "再回浏览器点「确认导入结果」。" % (e, remote_name))
     steps.append("已在系统选择器里点中 %s，Keep 开始上传" % remote_name)
     return True, "；".join(steps) + (
         "。Keep 正在上传/解析，通常 1–2 分钟后出现在「运动记录」，来源显示「运动数据文件导入」，带轨迹地图；"
-        "想确认可以点「② 我已点好文件，去确认」。")
+        "想确认可以点「确认导入结果」。")
 
 
 def finish(token, expect_start_ms=None, timeout=300):
     """半自动第二步：等那条记录真的出现在账号里。"""
     rec = wait_record(token, expect_start_ms, timeout=timeout)
     if rec:
-        return True, "导入成功：%s 公里，开始时间 %s，来源 %s/%s。现在可以切到「克隆成 Keep App（带地图）」把它搬成 Keep App 记录。" % (
+        return True, "导入成功：%s 公里，开始时间 %s，来源 %s/%s。现在可以切到「克隆记录」把它搬成 Keep App 记录。" % (
             round((rec.get("distance") or 0) / 1000.0, 2), rec.get("startTime"),
             (rec.get("vendor") or {}).get("source"), (rec.get("vendor") or {}).get("genre")), rec
     return False, "还没看到新记录。可能是 Keep 拒了（被删过的开始时间不允许再导入，看 App 内「站内信 → 系统通知」），或者文件还没点。", None
 
 
-def _stats_logs(token):
-    req = urllib.request.Request(
-        KEEP_API + "/pd/v3/stats/detail?dateUnit=all&type=running&lastDate=0",
-        headers={"Authorization": "Bearer " + token, "User-Agent": "Keep/9.1.140 (Android 12)"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        j = json.loads(r.read().decode("utf-8", "replace"))
-    out = []
-    for rec in j.get("data", {}).get("records", []) or []:
-        for lg in rec.get("logs", []) or []:
-            s = lg.get("stats") or {}
-            if s.get("id"):
-                out.append(s)
-    return out
-
-
 def wait_record(token, start_ms, timeout=240, interval=6):
-    """等导入出来的记录出现（H5 页面文本取不到，只能用接口确认）。"""
+    """共享列表解析。无效登录、限流等错误立即反馈，不空等五分钟。"""
     if not token or not start_ms:
         return None
-    end = time.time() + timeout
-    while time.time() < end:
-        try:
-            for s in _stats_logs(token):
-                if abs(int(s.get("startTime") or 0) - int(start_ms)) <= 2000:
-                    return s
-        except Exception:
-            pass
-        time.sleep(interval)
+    end = time.monotonic() + min(300, timeout)
+    while time.monotonic() < end:
+        for row in read_records(token, call_keep):
+            if abs(int(row.get("startTime") or 0) - int(start_ms)) <= 2000:
+                return row
+        time.sleep(min(interval, max(0, end - time.monotonic())))
     return None
 
 

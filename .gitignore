@@ -1,6 +1,10 @@
 # ── 个人数据：绝对不要提交 ─────────────────────────────────
 data/
 accounts.json
+keep-tool/presets.json
+keep-tool/presets.json.tmp
+keep-tool/accounts.json.tmp
+keep-tool/ui-profile/
 token.txt
 keep_token_local.txt
 requests.log
@@ -32,10 +36,13 @@ keep-tool/_t_*.py
 keep-tool/_selftest_out.txt
 keep-tool/_ui.bin
 keep-tool/_keep_ui*.xml
-keep-tool/_shot*.png
-keep-tool/_make_qr*.py
-keep-tool/_donate_src.jpg
-keep-tool/_pay*.jpg
+keep-tool/*.png
+keep-tool/*.jpg
+keep-tool/ui/*
+!keep-tool/ui/index.html
+!keep-tool/ui/app.css
+!keep-tool/ui/app.js
+!keep-tool/ui/tools.js
 *.log
 
 # ── 系统 ──────────────────────────────────────────────────

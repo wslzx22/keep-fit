@@ -106,7 +106,6 @@ async function handleGenerate(req, res) {
   if (!MODES[mode]) throw new BadRequest(`未知运动类型：${mode}`);
   const hrRest = clampInt(body.hrRest, 30, 120, 60);
   const hrMax = clampInt(body.hrMax, 100, 230, 180);
-  if (hrMax - hrRest < 20) throw new BadRequest('最大心率至少要比静息心率高 20');
   const weight = clampInt(body.weight, 25, 250, 70);
   const loopCount = clampInt(body.loopCount, 1, 50, 1);
   const jitterMeters = clampInt(body.jitterMeters, 0, 100, 0);
@@ -152,6 +151,10 @@ async function handleGenerate(req, res) {
       jitterMode,
       closeMode,
       lapOffsets,
+      duration: body.duration,
+      profile: body.profile,
+      feel: body.feel,
+      trainingLoad: body.trainingLoad,
       startTime: new Date(base.getTime() + i * 60_000),
       seed: (seed + i * 7919) >>> 0,
     });
@@ -198,13 +201,20 @@ async function serveStatic(req, res) {
 
 const server = http.createServer(async (req, res) => {
   try {
+    const port = req.socket.localPort;
+    const host = req.headers.host;
+    if (![ `127.0.0.1:${port}`, `localhost:${port}` ].includes(host) ||
+        (req.headers.origin && req.headers.origin !== `http://${host}`)) {
+      sendJson(res, 403, { error: '仅接受本机请求' });
+      return;
+    }
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'POST' && url.pathname === '/api/generate') {
       await handleGenerate(req, res);
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/health') {
-      sendJson(res, 200, { ok: true, version: '0.1.0', modes: Object.keys(MODES) });
+      sendJson(res, 200, { ok: true, app: 'fit-route-studio', profileVersion: 1, version: '0.3.0', modes: Object.keys(MODES) });
       return;
     }
     if (await handleKeep(req, res, url)) return;
@@ -214,7 +224,7 @@ const server = http.createServer(async (req, res) => {
     }
     sendJson(res, 405, { error: 'method not allowed' });
   } catch (error) {
-    if (error instanceof BadRequest) {
+    if (error instanceof BadRequest || error instanceof RangeError) {
       sendJson(res, 400, { error: error.message });
     } else {
       console.error('[fit-route-studio]', error);
@@ -253,16 +263,16 @@ server.on('error', (error) => {
     portTries += 1;
     const next = portBase + portTries;
     console.warn(`端口 ${next - 1} 已被占用，改用 ${next} ...`);
-    server.listen(next);
+    server.listen(next, '127.0.0.1');
     return;
   }
   throw error;
 });
 
-server.listen(portBase, () => {
+server.listen(portBase, '127.0.0.1', () => {
   started = true;
   const actualPort = server.address().port;
-  const url = `http://localhost:${actualPort}`;
+  const url = `http://127.0.0.1:${actualPort}`;
   console.log(`Fit Route Studio 已启动： ${url}`);
   console.log('按 Ctrl+C 停止。');
   if (wantsBrowser) openBrowser(url);

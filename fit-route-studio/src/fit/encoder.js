@@ -102,6 +102,8 @@ const MESSAGES = {
       { num: 23, type: 'uint16' },
       { num: 25, type: 'uint16' },
       { num: 26, type: 'uint16' },
+      { num: 168, type: 'sint32' }, // training_load_peak, scale 65536
+      { num: 193, type: 'uint8' }, // workout_rpe, 0–100
     ],
   },
   activity: {
@@ -274,6 +276,8 @@ export class FitEncoder {
       Math.round(session.descent ?? 0),
       session.firstLapIndex ?? 0,
       session.numLaps ?? 1,
+      session.trainingLoad == null ? undefined : Math.round(session.trainingLoad * 65536),
+      session.feel == null ? undefined : Math.round(session.feel * 100 / 30),
     ]);
     return this;
   }

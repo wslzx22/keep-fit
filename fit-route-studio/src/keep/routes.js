@@ -9,10 +9,11 @@
 //   POST /api/keep/clone               { token, logId, shiftSec, fields, write }
 //   POST /api/keep/import              { mode: 'prepare' | 'finish', ... }
 
-import { request, explain } from './api.js';
+import { request, explain, success } from './api.js';
 import { buildClonePayload, applyFields, summarise } from './clone.js';
-import { listAccounts, saveAccount, deleteAccount, readSavedToken, tokenInfo, looksLikeToken } from './accounts.js';
-import { listRecordsWithTrack, waitRecord, recordDetail } from './records.js';
+import { profilePreview } from './profile.js';
+import { listAccounts, saveAccount, deleteAccount, readSavedToken, tokenInfo, looksLikeToken, cleanToken } from './accounts.js';
+import { listRecords, waitRecord, recordDetail } from './records.js';
 import * as adb from './adb.js';
 
 const MAX_BODY = 40 * 1024 * 1024;
@@ -54,17 +55,19 @@ function readJson(req) {
 }
 
 const needToken = (token) => {
-  if (!looksLikeToken(String(token || ''))) throw new Error('先填一个 Keep token（以 eyJ 开头）。');
-  return String(token);
+  const value = cleanToken(token);
+  if (!looksLikeToken(value)) throw new Error('先填一个 Keep token（以 eyJ 开头）。');
+  return value;
 };
 
 async function verifyToken(token) {
-  const result = await request('/pd/v3/stats/detail?dateUnit=all&type=running&lastDate=0', { token });
-  if (result.json && result.json.ok) {
+  try {
+    const records = await listRecords(token);
     const info = tokenInfo(token);
-    return { ok: true, name: info.username || info._id || '', count: (result.json.data && result.json.data.records || []).length };
+    return { ok: true, name: info.username || info._id || '', count: records.length };
+  } catch (error) {
+    return { ok: false, message: error.message };
   }
-  return { ok: false, message: explain(result) };
 }
 
 async function cloneRecord({ token, logId, shiftSec = 0, fields = {}, write = false }) {
@@ -72,12 +75,14 @@ async function cloneRecord({ token, logId, shiftSec = 0, fields = {}, write = fa
   const draft = applyFields(buildClonePayload(model, shiftSec), fields || {});
   const summary = summarise(draft);
   if (!write) {
-    return { draft, summary, status: null, body: '', explain: '' };
+    return { draft, summary, profile: profilePreview(draft), status: null, body: '', explain: '' };
   }
   const result = await request('/pd/v5/sportlog', { token, method: 'POST', body: draft });
   const data = (result.json && result.json.data) || {};
   const existed = data.uploadStatus === 'EXISTED';
+  const ok = success(result) && (result.json.ok === true || !!data.logId || result.json.success === true);
   return {
+    ok,
     draft,
     summary,
     status: result.status,
@@ -86,7 +91,7 @@ async function cloneRecord({ token, logId, shiftSec = 0, fields = {}, write = fa
     existed,
     explain: existed
       ? '这个开始时间已经有记录了（Keep 按开始时间判重，来源是 Keep 原生/文件导入时会新建一条同时间副本，来源是本工具写的则会拒绝）。换个时间再写。'
-      : result.json && result.json.ok
+      : ok
         ? '写入成功，来源显示为 Keep App。'
         : explain(result),
   };
@@ -150,7 +155,7 @@ export async function handleKeep(req, res, url) {
         sendJson(res, 200, await saveAccount({ name: body.name, token: needToken(body.token) }));
         return true;
       case '/api/keep/accounts/delete':
-        sendJson(res, 200, await deleteAccount(body.index));
+        sendJson(res, 200, await deleteAccount(body.index, needToken(body.token)));
         return true;
       case '/api/keep/token/fetch': {
         const token = await adb.fetchTokenFromApp();
@@ -162,7 +167,7 @@ export async function handleKeep(req, res, url) {
         sendJson(res, 200, await verifyToken(needToken(body.token)));
         return true;
       case '/api/keep/records':
-        sendJson(res, 200, { records: await listRecordsWithTrack(needToken(body.token)) });
+        sendJson(res, 200, { records: await listRecords(needToken(body.token)) });
         return true;
       case '/api/keep/clone':
         sendJson(res, 200, await cloneRecord({ ...body, token: needToken(body.token) }));

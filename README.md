@@ -1,105 +1,40 @@
-# Keep 运动记录工具箱
+# Keep 运动记录工具箱 1.4.0
 
-把你自己的 `.fit` 运动数据写进 Keep，让记录来源显示为 **Keep App**，并且**带地图**。
+导入本人 FIT 文件或已有跑步记录，编辑时间、心率、海拔、感受与运动负载，预览后写入 Keep。路线工坊可以单独绘制路线并导出 FIT。
 
-> 非 Keep 官方产品，也不是 Keep 的合作方。只调用 Keep App 自己的 HTTP 接口，接口随时可能变。
-> 账号风险（限流、风控、封禁）由使用者自行承担，请只写自己的真实运动数据。
+[使用说明](docs/使用说明.txt) · [运行逻辑与验证](docs/运行逻辑与验证.md) · [构建 Windows 安装包](docs/构建安装包.md) · [路线工坊](fit-route-studio/README.md)
 
-- 发行版下载：[Releases](../../releases)
-- 使用说明：[docs/使用说明.txt](docs/使用说明.txt)
-- 技术细节（接口契约、踩坑记录）：[keep-tool/docs/internal-notes.md](keep-tool/docs/internal-notes.md)
+## 使用流程
 
-## 它由两部分组成
+| 目标 | 操作 |
+|---|---|
+| 编辑现有文件 | 进入「从 FIT 导入」，选择文件，修改内容后点「更新预览」。通过草稿写入不会生成地图 |
+| 保留已有地图 | 在「克隆记录」选账号并拉取自己的记录。读入详情，保留原有地图及曲线，核对后再提交 |
+| 制作新文件 | 打开路线工坊，设置路线、时长、曲线和感受等指标，选择 FIT 或 ZIP 导出 |
+| 重用常用参数 | 心率可选轻松跑、渐进跑、间歇跑，海拔可选平路、缓坡、起伏。自定义后可存为预设 |
+| 用 App 解析原文件 | 在 FIT 页展开模拟器导入。发送原文件，地图由 Keep 生成 |
+| 复查写入 | 成功收到记录 ID 后，可核对 Keep 详情返回的心率采样、海拔、感受和运动负载 |
 
-| 目录 | 是什么 | 技术栈 |
-| --- | --- | --- |
-| [`keep-tool/`](keep-tool/) | Windows 工具箱：本地网页 + 把 FIT 写进 Keep + 驱动模拟器导入 | Python 3.10+，零第三方 Web 框架 |
-| [`fit-route-studio/`](fit-route-studio/) | 路线工坊：在地图上画线 → 模拟一次运动 → 导出标准 `.fit` | Node.js ≥ 20，零 npm 依赖 |
+Keep 对扩展海拔序列和负载的支持可能随版本变化。请以记录详情和 App 实际展示为准。
 
-两者可以单独用：工坊导出的 `.fit` 也能直接给别的工具；工具箱不装工坊也能导入 FIT。
+## 安装和运行
 
-## 能做什么
+从 [GitHub Releases](https://github.com/wslzx22/keep-fit/releases/tag/v1.4.0) 下载安装包并双击运行。安装包内置 Python、fitdecode 和 Node，默认目录为 `%LOCALAPPDATA%\KeepToolbox`。打开桌面快捷方式即可。安装和新版卸载均保留用户数据。静默安装支持 `/S` 与 `/D=<目录>`。
 
-**工具箱（keep-tool）**
-
-| 功能 | 说明 |
-| --- | --- |
-| 从 FIT 导入 | 解析 `.fit`，生成可编辑草稿，写入 Keep |
-| 克隆成 Keep App（带地图） | 复用一条已有记录的 `geoPoints`，可改时间/距离/心率/步频；内置 10 条 2.0–2.1 km 现成样本，选一条就能直接写 |
-| 一键导入到手机 | 推文件到 `/sdcard/Download`，驱动 Keep 自带的「运动数据文件导入」，记录带地图、来源为「运动数据文件导入」 |
-| 手填数据 | 不传文件，直接填距离和时长 |
-| 直接请求 | 自己贴 JSON 打接口，调试用 |
-| 多账号 | 从模拟器一键取 token，本地保存、随时切换 |
-
-**路线工坊（fit-route-studio）**
-
-画路线 → 调时长/心率/步频/公里数/圈数 → 导出合规 FIT（可选自定义文件名、多份打包 ZIP）。
-自带 CRC、压缩、FIT 编码，全部手写，运行时零依赖。
-
-## 安装（Windows）
-
-从 [Releases](../../releases) 下载 `KeepToolbox-Setup-<版本>.exe`，双击安装：
-
-- 默认装到 `%LOCALAPPDATA%\KeepToolbox`，**不需要管理员权限**；
-- 安装包内置 Python 与 Node 运行时，目标机不用另装任何东西；
-- 卸载：开始菜单 →「卸载 Keep 工具箱」，数据目录 `%LOCALAPPDATA%\KeepToolbox\data` 会一起删（想留 token 先备份）。
-
-静默安装：`KeepToolbox-Setup-x.y.z.exe /S`，另支持 `KEEP_TOOLBOX_INSTALL_DIR` / `KEEP_TOOLBOX_NO_SHORTCUTS` / `KEEP_TOOLBOX_NO_LAUNCH`。
-
-## 从源码跑
-
-```bash
-# 工具箱（需要 Python 3.10+）
-cd keep-tool
-pip install -r requirements.txt      # 只有 fitdecode
-python keep_tool.py                  # 打开 http://127.0.0.1:8791/
-
-# 路线工坊（需要 Node 20+，无需 npm install）
-cd fit-route-studio
-node src/server.js                   # 打开 http://127.0.0.1:3000/
-```
-
-环境变量：`KEEP_TOOL_PORT`（端口）、`KEEP_TOOL_DATA`（数据目录）、`KEEP_ADB`（adb 路径）。
-
-## token 从哪来
-
-工具只认 token，不处理登录（Keep 新版登录接口带设备签名，程序化登录过不去）。
-
-- 装 MuMu / 雷电等模拟器并在里面登录 Keep：点「一键获取（从模拟器）」；
-- 或 root 后读 `/data/data/com.gotokeep.keep/files/mmkv/user_info` 里 `eyJ` 开头那串；
-- 或用抓包工具抓 Keep 自己的请求，复制 `Authorization`。
-
-token 只存在你本机 `%LOCALAPPDATA%\KeepToolbox\data`，不会上传到任何服务器。
-
-## 目录
-
-```
-keep-tool/          Python 工具箱（本地服务 + 页面 + FIT 解析 + adb 驱动）
-  _build/           打包脚本：build.ps1 + installer.cs（单文件安装器）
-  docs/             逆向笔记
-fit-route-studio/   Node 路线工坊（画线 → 模拟 → 导出 FIT）
-  src/fit/          手写 FIT 编码器 / 解码器 / CRC
-docs/               使用说明、第三方组件声明、发布清单
-```
-
-## 构建安装包
-
-见 [docs/构建安装包.md](docs/构建安装包.md)。一次性脚本：
+从源码运行时，两个子目录需要保持相邻。Python 3.10+ 提供主界面和记录处理，Node 20+ 提供路线工坊。无需 npm install。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File keep-tool\_build\build.ps1 -Version 1.3.5
-# 产物：keep-tool\_build\KeepToolbox-Setup-1.3.5.exe
+Set-Location keep-tool
+python -m pip install -r requirements.txt
+python keep_tool.py
 ```
 
-构建会检查 payload 里没有 token / 日志 / `.fit` / JWT 残留，任何一项命中直接失败。
+工具箱默认监听 http://127.0.0.1:8791/ 并预热路线工坊。单独运行工坊可在 `fit-route-studio` 目录执行 `node src/server.js`，端口从 3000 开始。可用 `KEEP_TOOL_PORT`、`KEEP_TOOL_DATA`、`KEEP_ADB` 配置工具箱端口、数据目录及模拟器工具路径。
 
-## 合规与免责
+## 本地数据和使用范围
 
-- 只用于导入**你自己**的运动数据；禁止刷量、代跑、伪造记录、排名作弊或商业转售。
-- 不含、不分发 Keep 的任何代码或素材；不含、不分发 Garmin FIT SDK。
-- 地图瓦片来自 OpenStreetMap / Esri / 高德，版权归各图源，请遵守其服务条款，不要批量抓取。
-- 第三方组件与许可证见 [docs/第三方组件声明.txt](docs/第三方组件声明.txt)。
+Token 仅在本机保存并以登录凭据发送至 Keep。主工具的已存账号、预设和日志在安装目录的 `data` 文件夹。工坊单独管理同步账号。不要共享这些文件。地图服务会接收地图瓦片请求。
 
-## License
+本项目为非官方工具，仅适用于迁移本人真实运动记录。请遵守平台规则，禁止刷量、代跑、排名作弊或商业转售。教学视频抖音号为 93391271128。
 
-MIT，见 [LICENSE](LICENSE)。
+源码使用 [MIT 许可证](LICENSE)。[第三方组件说明](docs/第三方组件声明.txt) 列出随附运行时和依赖。

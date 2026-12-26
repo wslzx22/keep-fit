@@ -18,7 +18,7 @@ For port = 3000 To 3010
   http.Send
   If Err.Number = 0 Then
     If http.Status = 200 Then
-      If InStr(http.ResponseText, """ok"":true") > 0 Then
+      If InStr(http.ResponseText, """app"":""fit-route-studio""") > 0 And InStr(http.ResponseText, """profileVersion"":1") > 0 Then
         found = "http://127.0.0.1:" & port & "/"
       End If
     End If
